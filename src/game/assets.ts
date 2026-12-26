@@ -1,4 +1,5 @@
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { lighterReady } from '../world/lighter';
 import type { Models } from './world';
 
 /** Fetches the 3D models and the title font. `progress` goes from 0 to 1. */
@@ -14,6 +15,7 @@ export async function loadModels(progress: (done: number) => void): Promise<Mode
     load('rider.glb'),
     load('trees.glb'),
     load('rocks.glb'),
+    lighterReady,
     document.fonts.load('900 40px "Anybody Variable"'), // painted on the finish arch
   ]);
   return { skier, trees, rocks };

@@ -1,12 +1,14 @@
 import * as THREE from 'three';
+import { clamp } from '../math';
 import type { Look } from '../world/looks';
 import type { Ground } from '../world/track';
 import { Post } from './post';
+import { Resolution } from './resolution';
 
 /** The sharp shadows cover a square around a point ahead of the camera. */
-const SHADOW = { pixels: 4096, half: 62, ahead: 44, sunDistance: 200 };
-const SLOWEST_FRAME = 0.0195;
-const LOWEST_RESOLUTION = 0.75;
+const SHADOW = { pixels: 3072, half: 48, ahead: 34, sunDistance: 200 };
+/** Real pixels per CSS pixel. More than this costs a lot and is hard to see. */
+const SHARPEST = 1.5;
 
 /** Everything needed to draw: canvas, camera, sunlight with shadows, and the finishing effects. */
 export class View {
@@ -17,9 +19,7 @@ export class View {
   /** Called with the height of the picture in real pixels. */
   onResize = (_pixelHeight: number) => {};
   private sun = new THREE.DirectionalLight(0xffffff, 1);
-  private resolution = Math.min(devicePixelRatio, 1.5);
-  private frameTime = 0;
-  private framesSinceChange = 0;
+  private resolution = new Resolution(Math.min(devicePixelRatio, SHARPEST));
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({
@@ -53,35 +53,25 @@ export class View {
   }
 
   get scale() {
-    return this.resolution;
+    return this.resolution.scale;
   }
   set scale(value: number) {
-    this.resolution = value;
+    this.resolution.scale = value;
     this.resize();
   }
 
   resize() {
     this.cam.aspect = innerWidth / innerHeight;
     this.cam.updateProjectionMatrix();
-    this.renderer.setPixelRatio(this.resolution);
+    this.renderer.setPixelRatio(this.scale);
     this.post.composer.setSize(innerWidth, innerHeight);
-    this.onResize(innerHeight * this.resolution);
+    this.onResize(innerHeight * this.scale);
   }
 
-  /** Lowers the resolution when frames take too long, so slower machines stay smooth. */
-  adapt(seconds: number) {
-    if (seconds > 0.2) {
-      return; // a pause, not a slow frame
-    }
-    this.frameTime = this.frameTime * 0.96 + seconds * 0.04;
-    this.framesSinceChange++;
-    if (
-      this.framesSinceChange > 90 &&
-      this.frameTime > SLOWEST_FRAME &&
-      this.resolution > LOWEST_RESOLUTION
-    ) {
-      this.scale = Math.max(LOWEST_RESOLUTION, this.resolution * 0.86);
-      this.framesSinceChange = 0;
+  /** Changes the resolution to keep up with a screen that refreshes every `period` seconds. */
+  adapt(seconds: number, period: number) {
+    if (this.resolution.frame(seconds, period)) {
+      this.resize();
     }
   }
 
@@ -112,7 +102,8 @@ export class View {
   }
 
   draw(dt: number, look: { blur: number; exposure: number }) {
-    this.post.set(look);
+    // the browser stretches the picture to fill the screen; sharpening makes up for some of that
+    this.post.set({ ...look, sharpness: clamp(1 - this.scale / devicePixelRatio, 0, 0.5) });
     this.post.composer.render(dt);
   }
 }

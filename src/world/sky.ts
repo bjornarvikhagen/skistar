@@ -14,7 +14,7 @@ vec3 skyAt(vec3 d){ float u=atan(d.x,-d.z)/6.28318530718+uTurn; float v=1.-acos(
 export function makeDome(uniforms: SkyUniforms) {
   const dome = new THREE.Mesh(new THREE.SphereGeometry(1000, 48, 32), domeMaterial(uniforms));
   dome.frustumCulled = false;
-  dome.renderOrder = -10;
+  dome.renderOrder = 10; // after everything solid, so that only what is still empty gets filled in
   return dome;
 }
 

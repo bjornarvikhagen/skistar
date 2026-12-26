@@ -40,6 +40,12 @@ screens and runs every frame.
 | `src/ui` | `html.ts` has the pages, `ui.ts` makes them work, `style.css` |
 | `tools` | scripts that built `public/assets` (Python 3 with `tools/requirements.txt`, Blender, ffmpeg) |
 
+### Staying fast
+
+- `pace.ts` learns how often the screen refreshes. `resolution.ts` then picks the sharpest picture that keeps up with it.
+- `World.show` runs every frame: it leaves out rocks and mountains that are out of sight and simplifies what is far away.
+- Many of the same thing (chairs, rocks, trees) belong in one `InstancedMesh`.
+
 ### Adding things
 
 - **A track**: add an entry to `TRACKS` in `src/world/track.ts`. Menu, map and medals follow from it.

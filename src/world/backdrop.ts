@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import skies from '../../public/assets/skies.json';
 import { U } from '../gfx';
 import { LOOKS, type Look } from './looks';
-import { loadHeights, makeMountains } from './mountains';
+import { loadHeights, type Mountains, makeMountains } from './mountains';
 import { makeDome, makeSkyLight } from './sky';
 import type { TrackDef } from './track';
 
@@ -24,6 +24,7 @@ export class Backdrop {
     readonly env: THREE.Texture,
     readonly sunDir: THREE.Vector3,
     private photo: THREE.Texture,
+    private mountains: Mountains,
   ) {}
 
   static async make(def: TrackDef, renderer: THREE.WebGLRenderer) {
@@ -50,8 +51,13 @@ export class Backdrop {
     };
     const dome = makeDome(uniforms);
     const env = makeSkyLight(renderer, dome, uniforms, average, look);
-    const group = new THREE.Group().add(dome, makeMountains(def, heights, uniforms));
-    return new Backdrop(group, env, sunDir, photo);
+    const mountains = makeMountains(def, heights, uniforms);
+    const group = new THREE.Group().add(dome, mountains.group);
+    return new Backdrop(group, env, sunDir, photo, mountains);
+  }
+
+  update(view: THREE.Frustum) {
+    this.mountains.update(view);
   }
 
   dispose() {

@@ -7,7 +7,7 @@ export class StepClock {
 
   run(dt: number, step: () => void) {
     this.waiting = Math.min(this.waiting + dt, LONGEST_FRAME);
-    while (this.waiting >= STEP) {
+    while (this.waiting >= STEP - 1e-6) {
       step();
       this.waiting -= STEP;
     }

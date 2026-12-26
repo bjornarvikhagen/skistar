@@ -8,7 +8,7 @@ import { addFinishArch } from './finish';
 import { Gates } from './flags';
 import { addKickers } from './kickers';
 import { Lift } from './lift';
-import { addRocks } from './rocks';
+import { Rocks } from './rocks';
 import { type Obstacle, Site } from './site';
 
 /** Everything on the mountain that isn't snow or trees. To add something, write a builder that takes the `Site`. */
@@ -16,6 +16,7 @@ export class Props {
   readonly group: THREE.Group;
   readonly obstacles: Obstacle[];
   readonly gates: Gates;
+  readonly rocks: Rocks;
   private lift: Lift;
   private balloons: Balloons;
 
@@ -25,7 +26,7 @@ export class Props {
     this.obstacles = site.obstacles;
     addKickers(site);
     this.gates = new Gates(site);
-    addRocks(site, rocks);
+    this.rocks = new Rocks(site, rocks);
     this.lift = new Lift(site);
     addCabins(site);
     addFinishArch(site);

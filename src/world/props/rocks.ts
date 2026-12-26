@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { patch } from '../../gfx';
+import { lighter } from '../lighter';
 import { rng } from '../noise';
 import type { Site } from './site';
 
@@ -9,7 +10,66 @@ const BOULDERS = ['boulder_01', 'rock_07', 'rock_09'];
 const FACES = ['rock_face_01', 'rock_face_02'];
 const MODELS = [...BOULDERS, ...FACES];
 
-export function addRocks(site: Site, gltf: GLTF) {
+/** How much of a rock's triangles are drawn, from how many times its own radius away. Furthest first. */
+const DETAIL = [
+  { from: 40, share: 0.1 },
+  { from: 14, share: 0.35 },
+  { from: 0, share: 1 },
+];
+/** Rocks this close are drawn even when they are off screen, because their shadow may not be. */
+const SHADOW_REACH = 110;
+
+interface Rock {
+  matrix: THREE.Matrix4;
+  bounds: THREE.Sphere;
+}
+
+/** Every rock on the mountain. Only those in sight are drawn, with less detail further away. */
+export class Rocks {
+  /** for each model its rocks, and one mesh for each level of `DETAIL` */
+  private models: { rocks: Rock[]; levels: THREE.InstancedMesh[] }[];
+
+  constructor(site: Site, gltf: GLTF) {
+    this.models = placeRocks(site).map((matrices, i) => {
+      const { geometry, material } = findMesh(gltf.scene.getObjectByName(MODELS[i])!);
+      geometry.computeBoundingSphere();
+      const rocks = matrices.map((matrix) => ({
+        matrix,
+        bounds: geometry.boundingSphere!.clone().applyMatrix4(matrix),
+      }));
+      const bare = rockMaterial(material as THREE.MeshStandardMaterial);
+      const levels = DETAIL.map(({ share }) => {
+        const shape = share < 1 ? lighter(geometry, share) : geometry;
+        const mesh = new THREE.InstancedMesh(shape, bare, Math.max(1, rocks.length));
+        mesh.frustumCulled = false; // `show` already did that, rock by rock
+        site.add(mesh);
+        return mesh;
+      });
+      return { rocks, levels };
+    });
+  }
+
+  show(view: THREE.Frustum, cam: THREE.Vector3) {
+    for (const { rocks, levels } of this.models) {
+      const counts = levels.map(() => 0);
+      for (const { matrix, bounds } of rocks) {
+        const distance = bounds.center.distanceTo(cam);
+        if (distance - bounds.radius > SHADOW_REACH && !view.intersectsSphere(bounds)) {
+          continue;
+        }
+        const level = DETAIL.findIndex(({ from }) => distance >= from * bounds.radius);
+        levels[level].setMatrixAt(counts[level]++, matrix);
+      }
+      levels.forEach((mesh, i) => {
+        mesh.count = counts[i];
+        mesh.instanceMatrix.needsUpdate = true;
+      });
+    }
+  }
+}
+
+/** Decides where the rocks go. Returns a list for each model. */
+function placeRocks(site: Site) {
   const { track } = site;
   const { def } = track;
   const random = rng(def.seed + 7);
@@ -62,20 +122,7 @@ export function addRocks(site: Site, gltf: GLTF) {
     put(model, track.centre(s) + side * (track.half(s) + 15 + random() * 16), s, 0.7 + random() * 0.8, 1.1);
   }
 
-  MODELS.forEach((name, i) => {
-    const model = findMesh(gltf.scene.getObjectByName(name)!);
-    const mesh = new THREE.InstancedMesh(
-      model.geometry,
-      rockMaterial(model.material as THREE.MeshStandardMaterial),
-      Math.max(1, placed[i].length),
-    );
-    mesh.count = placed[i].length;
-    placed[i].forEach((matrix, k) => {
-      mesh.setMatrixAt(k, matrix);
-    });
-    mesh.computeBoundingSphere();
-    site.add(mesh);
-  });
+  return placed;
 }
 
 function findMesh(object: THREE.Object3D) {

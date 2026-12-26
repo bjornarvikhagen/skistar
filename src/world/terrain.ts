@@ -18,16 +18,38 @@ function columns() {
   return [...left.reverse(), ...right];
 }
 
-/** Triangles for a whole chunk. */
-function gridIndex() {
+/** Far away, rows are skipped: from this many metres, only every so many rows are used. Largest first. */
+const DETAIL = [
+  { from: 260, step: 4 },
+  { from: 110, step: 2 },
+  { from: 0, step: 1 },
+];
+
+/**
+ * Triangles for `rows` rows of the grid. Chunks with a different `step` still meet without gaps, because the first and
+ * the last row are always there.
+ */
+function gridIndex(rows: number, step: number) {
   const index: number[] = [];
-  for (let row = 0; row < CHUNK; row++) {
+  for (let row = 0; row < rows; row += step) {
+    const down = Math.min(step, rows - row) * C;
     for (let column = 0; column < C - 1; column++) {
       const a = row * C + column;
-      index.push(a, a + 1, a + C, a + 1, a + C + 1, a + C);
+      index.push(a, a + 1, a + down, a + 1, a + down + 1, a + down);
     }
   }
-  return index;
+  return new THREE.BufferAttribute(new Uint16Array(index), 1);
+}
+
+/** One stretch of snow, with its triangles for each level of `DETAIL`. */
+interface Chunk {
+  firstRow: number;
+  /** metres of track */
+  from: number;
+  to: number;
+  geometry: THREE.BufferGeometry;
+  info: THREE.BufferAttribute;
+  levels: THREE.BufferAttribute[];
 }
 
 /** The snow as a mesh that follows the piste, one row per metre. */
@@ -40,7 +62,7 @@ export class Terrain {
   private height: Float32Array;
   /** for the material, three numbers per grid point: how groomed it is, how much sun reaches it, and a spare */
   private info: Float32Array;
-  private chunks: { firstRow: number; info: THREE.BufferAttribute }[] = [];
+  private chunks: Chunk[] = [];
 
   constructor(readonly track: Track) {
     this.rows = track.to - track.from + 1;
@@ -48,9 +70,11 @@ export class Terrain {
     this.height = new Float32Array(this.rows * C);
     this.info = new Float32Array(this.rows * C * 3);
     this.measure();
-    const index = gridIndex();
+    const makeLevels = (rows: number) => DETAIL.map(({ step }) => gridIndex(rows, step));
+    const whole = makeLevels(CHUNK);
     for (let row = 0; row < this.rows - 1; row += CHUNK) {
-      this.addChunk(row, Math.min(CHUNK, this.rows - 1 - row) + 1, index);
+      const rows = Math.min(CHUNK, this.rows - 1 - row);
+      this.addChunk(row, rows + 1, rows === CHUNK ? whole : makeLevels(rows));
     }
   }
 
@@ -70,7 +94,7 @@ export class Terrain {
     }
   }
 
-  private addChunk(firstRow: number, rows: number, index: number[]) {
+  private addChunk(firstRow: number, rows: number, levels: THREE.BufferAttribute[]) {
     const { track, x, height } = this;
     const position = new Float32Array(rows * C * 3);
     const normal = new Float32Array(rows * C * 3);
@@ -84,13 +108,14 @@ export class Terrain {
       across[i] = COLUMNS[column];
     }
     const info = new THREE.BufferAttribute(new Float32Array(rows * C * 3), 3);
-    this.chunks.push({ firstRow, info });
     const geometry = new THREE.BufferGeometry();
+    const from = track.from + firstRow;
+    this.chunks.push({ firstRow, from, to: from + rows - 1, geometry, info, levels });
     geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
     geometry.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
     geometry.setAttribute('across', new THREE.BufferAttribute(across, 1));
     geometry.setAttribute('info', info);
-    geometry.setIndex(index.slice(0, (rows - 1) * (C - 1) * 6));
+    geometry.setIndex(levels[DETAIL.length - 1]);
     geometry.computeBoundingSphere();
     const mesh = new THREE.Mesh(geometry, this.material);
     mesh.receiveShadow = true;
@@ -146,6 +171,18 @@ export class Terrain {
       const start = firstRow * C * 3;
       info.copyArray(this.info.subarray(start, start + info.array.length));
       info.needsUpdate = true;
+    }
+  }
+
+  /** Uses fewer triangles for the snow that is far from the camera. */
+  update(cam: THREE.Vector3) {
+    const s = -cam.z;
+    for (const { from, to, geometry, levels } of this.chunks) {
+      const distance = Math.max(from - s, s - to, 0);
+      const level = levels[DETAIL.findIndex((detail) => distance >= detail.from)];
+      if (geometry.index !== level) {
+        geometry.setIndex(level);
+      }
     }
   }
 

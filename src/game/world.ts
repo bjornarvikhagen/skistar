@@ -20,6 +20,9 @@ export class World {
   forest!: Forest;
   props!: Props;
   back!: Backdrop;
+  private view = new THREE.Frustum();
+  private projection = new THREE.Matrix4();
+
   static async make(def: TrackDef, r: THREE.WebGLRenderer, m: Models, step: (p: number) => void) {
     const w = new World();
     w.back = await Backdrop.make(def, r);
@@ -47,6 +50,18 @@ export class World {
       }
     }
   }
+  /** Leaves out what the camera can't see, and simplifies what is far away. Call after moving the camera. */
+  show(cam: THREE.PerspectiveCamera) {
+    cam.updateMatrixWorld();
+    this.view.setFromProjectionMatrix(
+      this.projection.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse),
+    );
+    this.back.update(this.view);
+    this.terrain.update(cam.position);
+    this.forest.update(cam.position);
+    this.props.rocks.show(this.view, cam.position);
+  }
+
   dispose() {
     this.back.dispose();
     this.terrain.dispose();

@@ -75,7 +75,7 @@ export function makeMountains({ map }: TrackDef, { texture, at }: Heights, unifo
       uAlt: { value: altitude },
     },
     vertexShader: /* glsl */ `uniform sampler2D tH; uniform vec3 uAt; uniform float uAlt; varying vec2 vM; varying vec3 vW;
-    void main(){ vec2 m=uv; m.y=1.-m.y; vM=m; float h=textureLod(tH,m,0.).r;
+    void main(){ vec2 m=position.xy; vM=m; float h=textureLod(tH,m,0.).r;
       vec2 k=(m-uAt.xy)*${SPAN.toFixed(1)}; float c=cos(uAt.z),s=sin(uAt.z);
       // map x is east and y is south; downhill (-z) looks along the heading
       vec2 g=vec2(k.x*c+k.y*s, -k.x*s+k.y*c);
@@ -114,8 +114,73 @@ export function makeMountains({ map }: TrackDef, { texture, at }: Heights, unifo
       vec3 h=mix(uFog,uFogSun,pow(max(dot(V,uSun),0.),6.));
       gl_FragColor=vec4(mix(col,h,f),1.); }`,
   });
-  const mountains = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 640, 640), material);
-  mountains.frustumCulled = false;
-  mountains.renderOrder = -9;
-  return mountains;
+  return new Mountains(map, altitude, material);
+}
+
+/** Squares of land along each side of the map, and steps along each side of a square. */
+const TILES = 10;
+const STEPS = 64;
+
+/** The land in squares, so that only those in front of the camera have to be drawn. */
+export class Mountains {
+  readonly group = new THREE.Group();
+  private tiles: { mesh: THREE.Mesh; bounds: THREE.Sphere }[] = [];
+
+  constructor({ x, y, heading }: TrackDef['map'], altitude: number, material: THREE.Material) {
+    const index = tileIndex();
+    const size = SPAN / TILES;
+    const radius = size * Math.SQRT1_2 + TOP;
+    for (let row = 0; row < TILES; row++) {
+      for (let column = 0; column < TILES; column++) {
+        const mesh = new THREE.Mesh(tileGeometry(row, column, index), material);
+        mesh.frustumCulled = false; // only the shader knows where the land is; `update` does this instead
+        mesh.renderOrder = 9; // after the snow and the trees, which hide most of it
+        this.group.add(mesh);
+        // the same turn as in the shader
+        const east = ((column + 0.5) / TILES - x) * SPAN;
+        const south = ((row + 0.5) / TILES - y) * SPAN;
+        const cos = Math.cos(heading);
+        const sin = Math.sin(heading);
+        const centre = new THREE.Vector3(
+          east * cos + south * sin,
+          TOP / 2 - altitude,
+          south * cos - east * sin,
+        );
+        this.tiles.push({ mesh, bounds: new THREE.Sphere(centre, radius) });
+      }
+    }
+  }
+
+  update({ planes }: THREE.Frustum) {
+    const sides = planes.slice(0, 4); // not the far one: the mountains are behind it
+    for (const { mesh, bounds } of this.tiles) {
+      mesh.visible = sides.every((plane) => plane.distanceToPoint(bounds.center) > -bounds.radius);
+    }
+  }
+}
+
+/** Points on the map from 0 to 1, x to the east and y to the south. */
+function tileGeometry(row: number, column: number, index: THREE.BufferAttribute) {
+  const points = new Float32Array((STEPS + 1) ** 2 * 2);
+  for (let i = 0; i < points.length / 2; i++) {
+    points[i * 2] = (column + (i % (STEPS + 1)) / STEPS) / TILES;
+    points[i * 2 + 1] = (row + Math.floor(i / (STEPS + 1)) / STEPS) / TILES;
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(points, 2));
+  geometry.setIndex(index);
+  geometry.boundingSphere = new THREE.Sphere(); // three.js would look for one in the flat points
+  return geometry;
+}
+
+function tileIndex() {
+  const index: number[] = [];
+  for (let row = 0; row < STEPS; row++) {
+    for (let column = 0; column < STEPS; column++) {
+      const a = row * (STEPS + 1) + column;
+      const b = a + STEPS + 1;
+      index.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  }
+  return new THREE.BufferAttribute(new Uint16Array(index), 1);
 }

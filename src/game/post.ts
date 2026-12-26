@@ -9,21 +9,38 @@ import {
 } from 'postprocessing';
 import * as THREE from 'three';
 
-/** Smears the edges of the picture away from the middle, for speed. */
-class SpeedBlur extends Effect {
-  readonly amount: THREE.Uniform<number>;
+/** Smears the edges of the picture away from the middle, for speed, and can sharpen what isn't smeared. */
+class Focus extends Effect {
+  readonly blur: THREE.Uniform<number>;
+  readonly sharpness: THREE.Uniform<number>;
 
   constructor() {
-    const amount = new THREE.Uniform(0);
+    const blur = new THREE.Uniform(0);
+    const sharpness = new THREE.Uniform(0);
     super(
-      'SpeedBlur',
+      'Focus',
       /* glsl */ `
-      uniform float amount;
+      uniform float blur, sharpness;
       uniform vec2 centre;
+      // bright light squeezed into 0 to 1, and back
+      vec3 squeeze(vec3 x) { x = max(x, 0.); return x / (1. + x); }
+      vec3 around(vec2 at) { return squeeze(texture2D(inputBuffer, at).rgb); }
+      vec3 sharpen(vec3 c, vec2 uv, float strength) {
+        vec3 m = squeeze(c);
+        vec3 l = around(uv - vec2(texelSize.x, 0.)), r = around(uv + vec2(texelSize.x, 0.));
+        vec3 d = around(uv - vec2(0., texelSize.y)), u = around(uv + vec2(0., texelSize.y));
+        // never brighter or darker than its surroundings, so edges get no halo
+        vec3 low = min(m, min(min(l, r), min(d, u))), high = max(m, max(max(l, r), max(d, u)));
+        vec3 s = clamp(m + (m - (l + r + d + u) * .25) * strength, low, high);
+        return s / max(1. - s, 1e-3);
+      }
       void mainImage(const in vec4 c, const in vec2 uv, out vec4 o) {
         vec2 d = uv - centre;
-        float k = amount * smoothstep(.16, .85, length(d * vec2(aspect, 1.) * .8));
-        if (k < .0005) { o = c; return; }
+        float k = blur * smoothstep(.16, .85, length(d * vec2(aspect, 1.) * .8));
+        if (k < .0005) {
+          o = vec4(sharpness > 0. ? sharpen(c.rgb, uv, sharpness * 2.) : c.rgb, c.a);
+          return;
+        }
         // a random start per pixel hides the steps between the samples
         float j = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
         vec3 s = vec3(0.);
@@ -36,12 +53,14 @@ class SpeedBlur extends Effect {
       {
         attributes: EffectAttribute.CONVOLUTION,
         uniforms: new Map<string, THREE.Uniform>([
-          ['amount', amount],
+          ['blur', blur],
+          ['sharpness', sharpness],
           ['centre', new THREE.Uniform(new THREE.Vector2(0.5, 0.52))],
         ]),
       },
     );
-    this.amount = amount;
+    this.blur = blur;
+    this.sharpness = sharpness;
   }
 }
 
@@ -87,11 +106,11 @@ class Grade extends Effect {
 /** What happens to the picture after the mountain is drawn. */
 export class Post {
   readonly composer: EffectComposer;
-  private blur = new SpeedBlur();
+  private focus = new Focus();
   private grade = new Grade();
 
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.Camera) {
-    this.composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: 4 });
+    this.composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: 2 });
     const bloom = new BloomEffect({
       mipmapBlur: true,
       luminanceThreshold: 4.2, // only the sun and its glitter
@@ -100,13 +119,14 @@ export class Post {
       radius: 0.72,
     });
     this.composer.addPass(new RenderPass(scene, cam));
-    this.composer.addPass(new EffectPass(cam, this.blur));
-    this.composer.addPass(new EffectPass(cam, bloom, this.grade));
+    // together in one pass, because every pass has to go through all pixels again
+    this.composer.addPass(new EffectPass(cam, this.focus, bloom, this.grade));
     this.composer.addPass(new EffectPass(cam, new FXAAEffect()));
   }
 
-  set({ blur, exposure }: { blur: number; exposure: number }) {
-    this.blur.amount.value = blur;
+  set({ blur, exposure, sharpness }: { blur: number; exposure: number; sharpness: number }) {
+    this.focus.blur.value = blur;
+    this.focus.sharpness.value = sharpness;
     this.grade.exposure.value = exposure;
   }
 }

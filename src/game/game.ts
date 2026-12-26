@@ -16,6 +16,7 @@ import { ChaseCamera, gearCamera, MenuCamera, resultCamera } from './cameras';
 import { STEP, StepClock } from './clock';
 import { Controls } from './controls';
 import { Friends } from './friends';
+import { Pace } from './pace';
 import { Run } from './run';
 import { SnowEffects } from './snow';
 import { Travel } from './travel';
@@ -46,6 +47,7 @@ export class Game {
   private dust = diamondDust();
   private chase = new ChaseCamera();
   private menuCamera = new MenuCamera();
+  readonly pace = new Pace();
   private clock = new StepClock();
   private friends!: Friends;
   private travel!: Travel;
@@ -342,8 +344,8 @@ export class Game {
     if (this.busy || document.hidden || this.manual) {
       return;
     }
-    this.tick(clamp(seconds, 0.001, 0.05));
-    this.view.adapt(seconds);
+    this.tick(clamp(this.pace.even(seconds), 0.001, 0.05));
+    this.view.adapt(seconds, this.pace.period);
   }
 
   /** Moves the game on by `dt` seconds and draws it. */
@@ -389,7 +391,7 @@ export class Game {
       this.confetti.update(dt);
       world.props.update(dt, view.cam.position);
     }
-    world.forest.update(view.cam.position);
+    world.show(view.cam);
     view.aimShadows(ground, world.back.sunDir);
     view.draw(dt, {
       blur: riding ? smooth(17, 40, hero.speed) * 0.095 : 0,

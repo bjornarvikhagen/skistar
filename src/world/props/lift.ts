@@ -15,8 +15,12 @@ const VISIBLE_DISTANCE = 420;
 /** The chairlift beside the piste. */
 export class Lift {
   private cable: THREE.CatmullRomCurve3;
-  /** `t` runs from 0 to 1: up one side during the first half, down the other during the second */
-  private chairs: { object: THREE.Object3D; t: number }[] = [];
+  /** where each chair is, from 0 to 1: up one side during the first half, down the other during the second */
+  private chairs: number[];
+  /** all chairs at once: frames and seats */
+  private meshes: THREE.InstancedMesh[];
+  /** used to work out where one chair goes */
+  private chair = new THREE.Object3D();
 
   constructor(site: Site) {
     const points = addTowers(site);
@@ -30,22 +34,38 @@ export class Lift {
     const { frame, seat } = chairShapes();
     const red = patch(new THREE.MeshStandardMaterial({ color: '#f4553a', roughness: 0.6 }));
     const count = Math.floor(this.cable.getLength() / 24) * 2;
-    for (let i = 0; i < count; i++) {
-      const object = new THREE.Group().add(new THREE.Mesh(frame, site.steel), new THREE.Mesh(seat, red));
-      site.add(object);
-      this.chairs.push({ object, t: i / count });
+    this.chairs = Array.from({ length: count }, (_, i) => i / count);
+    this.meshes = [
+      new THREE.InstancedMesh(frame, site.steel, count),
+      new THREE.InstancedMesh(seat, red, count),
+    ];
+    for (const mesh of this.meshes) {
+      mesh.frustumCulled = false; // they are spread along the whole track
+      site.add(mesh);
     }
   }
 
   update(dt: number, cam: THREE.Vector3) {
-    for (const chair of this.chairs) {
-      chair.t = (chair.t + dt * SPEED) % 1;
-      const goesUp = chair.t < 0.5;
-      const at = this.cable.getPointAt(goesUp ? 1 - chair.t * 2 : chair.t * 2 - 1);
-      const { object } = chair;
-      object.visible = Math.abs(at.z - cam.z) < VISIBLE_DISTANCE;
-      object.position.set(at.x + (goesUp ? HALF_WIDTH : -HALF_WIDTH), at.y, at.z);
-      object.rotation.set(Math.sin(U.uTime.value * 0.9 + chair.t * 90) * 0.035, goesUp ? 0 : Math.PI, 0);
+    this.chairs = this.chairs.map((t) => (t + dt * SPEED) % 1);
+    const { chair } = this;
+    let shown = 0;
+    for (const t of this.chairs) {
+      const goesUp = t < 0.5;
+      const at = this.cable.getPointAt(goesUp ? 1 - t * 2 : t * 2 - 1);
+      if (Math.abs(at.z - cam.z) >= VISIBLE_DISTANCE) {
+        continue;
+      }
+      chair.position.set(at.x + (goesUp ? HALF_WIDTH : -HALF_WIDTH), at.y, at.z);
+      chair.rotation.set(Math.sin(U.uTime.value * 0.9 + t * 90) * 0.035, goesUp ? 0 : Math.PI, 0);
+      chair.updateMatrix();
+      for (const mesh of this.meshes) {
+        mesh.setMatrixAt(shown, chair.matrix);
+      }
+      shown++;
+    }
+    for (const mesh of this.meshes) {
+      mesh.count = shown;
+      mesh.instanceMatrix.needsUpdate = true;
     }
   }
 }

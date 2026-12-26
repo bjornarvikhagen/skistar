@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { patch, tex } from '../gfx';
 
 /** Metres from the camera where the sharp shadows end and the painted ones take over. */
-const SHADOW_FAR = 85;
+const SHADOW_FAR = 68;
 
 /**
  * The snow itself. The attribute `info` holds how groomed it is (x) and how much sun reaches it (y); `across` is the
