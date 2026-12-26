@@ -52,6 +52,9 @@ export class View {
     addEventListener('resize', () => this.resize());
   }
 
+  /** true when the screen is empty and has to be drawn again */
+  wiped = true;
+
   get scale() {
     return this.resolution.scale;
   }
@@ -65,7 +68,9 @@ export class View {
     return refresh * this.resolution.every;
   }
 
+  /** Changing the size wipes the picture. Until the next `draw` there is nothing on the screen. */
   resize() {
+    this.wiped = true;
     this.cam.aspect = innerWidth / innerHeight;
     this.cam.updateProjectionMatrix();
     this.renderer.setPixelRatio(this.scale);
@@ -134,5 +139,6 @@ export class View {
     // the browser stretches the picture to fill the screen; sharpening makes up for some of that
     this.post.set({ ...look, sharpness: clamp(1 - this.scale / devicePixelRatio, 0, 0.5) });
     this.post.composer.render(dt);
+    this.wiped = false;
   }
 }

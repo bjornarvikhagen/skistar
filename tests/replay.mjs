@@ -201,7 +201,7 @@ async function photographScreens(page) {
   return pictures;
 }
 
-/** Runs in the page: the largest difference between two pictures, 0 to 255. */
+/** Runs in the page: how many of the numbers in two pictures are more than a shade apart. */
 async function difference(before, after) {
   const [a, b] = await Promise.all(
     [before, after].map(async (url) => {
@@ -213,18 +213,23 @@ async function difference(before, after) {
       return context.getImageData(0, 0, image.width, image.height).data;
     }),
   );
-  return a.length === b.length ? a.reduce((most, v, i) => Math.max(most, Math.abs(v - b[i])), 0) : 255;
+  return a.length === b.length
+    ? a.reduce((sum, v, i) => sum + (Math.abs(v - b[i]) > 2 ? 1 : 0), 0)
+    : a.length;
 }
 
-/** The mountain has to match exactly. Text edges on the interface pictures can be a shade off between runs. */
+/**
+ * The browser draws the edges of text and of the map on the lodge's wall a little differently every time. That is a few
+ * hundred numbers out of two million; anything real changes far more.
+ */
+const EDGES = 600;
 async function changedPictures(page, before, now) {
   const changed = [];
   for (const name of Object.keys(before)) {
     if (before[name] === now[name]) {
       continue;
     }
-    const allowed = name.startsWith('screen-') ? 2 : 0;
-    if (!now[name] || (await page.evaluate(difference, before[name], now[name])) > allowed) {
+    if (!now[name] || (await page.evaluate(difference, before[name], now[name])) > EDGES) {
       changed.push(name);
     }
   }

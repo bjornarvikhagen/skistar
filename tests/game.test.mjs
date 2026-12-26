@@ -920,6 +920,39 @@ describe('the game', { concurrency: 4 }, () => {
       assert.ok(ride.s > 1860);
     }));
 
+  test('a new resolution or window size never leaves the screen empty', () =>
+    play({}, async (game) => {
+      await game.clickMap(0);
+      await game.isRiding(0);
+      const seen = await game.page.evaluate(() => {
+        const { game: g } = window;
+        const small = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+        // an empty canvas is see-through, a drawn one never is
+        const isDrawn = () => {
+          small.clearRect(0, 0, 8, 8);
+          small.drawImage(g.renderer.domElement, 0, 0, 8, 8);
+          return small.getImageData(4, 4, 1, 1).data[3] === 255;
+        };
+        const { resolution } = g.view;
+        let now = g.lastFrame;
+        const results = {};
+        resolution.frame = () => {
+          resolution.scale *= 0.95;
+          return true;
+        };
+        now += 1000 / 30;
+        g.frame(now);
+        results.adapted = isDrawn();
+        resolution.frame = () => false;
+        g.view.scale *= 0.9;
+        results.wiped = !isDrawn();
+        g.frame(now + 0.5); // too early for a new picture, if there was one
+        results.resized = isDrawn();
+        return results;
+      });
+      assert.deepEqual(seen, { adapted: true, wiped: true, resized: true });
+    }));
+
   test('the village: few cabins, clear of the ways through, and every one can be entered', () =>
     play({}, async (game) => {
       const { page } = game;

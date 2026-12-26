@@ -776,15 +776,16 @@ export class Game {
   private frame(now: number) {
     requestAnimationFrame((next) => this.frame(next));
     const seconds = (now - this.lastFrame) / 1000;
-    if (seconds < this.view.frameTime(this.pace.period) - this.pace.period / 2) {
+    if (!this.view.wiped && seconds < this.view.frameTime(this.pace.period) - this.pace.period / 2) {
       return; // the picture stays for another refresh
     }
     this.lastFrame = now;
     if (this.busy || document.hidden || this.manual) {
       return;
     }
-    this.tick(clamp(this.pace.even(seconds), 0.001, 0.05));
+    // before drawing: a new resolution wipes the screen
     this.view.adapt(seconds, this.pace.period);
+    this.tick(clamp(this.pace.even(seconds), 0.001, 0.05));
   }
 
   /** Moves the game on by `dt` seconds and draws it. */
