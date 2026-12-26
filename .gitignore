@@ -1,0 +1,12 @@
+node_modules
+dist
+.DS_Store
+# personal music stays on this machine
+*.mp3
+*.m4a
+*.wav
+*.flac
+*.ogg
+*.aac
+__pycache__
+*.pyc

@@ -1,0 +1,96 @@
+import * as THREE from 'three';
+
+/** Uniforms shared by every material, so light, haze and music stay in step. */
+export const U = {
+  uTime: { value: 0 },
+  uBeat: { value: 0 },
+  uSun: { value: new THREE.Vector3(0.5, 0.6, -0.6).normalize() },
+  uSunCol: { value: new THREE.Color(1, 1, 1) },
+  uSky: { value: new THREE.Color(1, 1, 1) },
+  uFog: { value: new THREE.Color(0.7, 0.8, 1) },
+  uFogSun: { value: new THREE.Color(1, 0.9, 0.7) },
+  uFogDen: { value: 0.0009 },
+};
+
+const HEAD = /* glsl */ `
+uniform float uTime, uBeat, uFogDen;
+uniform vec3 uSun, uSunCol, uSky, uFog, uFogSun;
+varying vec3 vWPos;
+float hash1(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+vec3 hash3(vec2 p){ vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)); q+=dot(q,q.yxz+33.33); return fract((q.xxy+q.yzz)*q.zyx); }
+float vnoise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
+  return mix(mix(hash1(i),hash1(i+vec2(1,0)),f.x),mix(hash1(i+vec2(0,1)),hash1(i+vec2(1,1)),f.x),f.y); }
+float cloudShade(vec3 w){ vec2 p=w.xz*.0045+vec2(uTime*.012,uTime*.005);
+  return mix(.45,1.,smoothstep(.2,.52,vnoise(p)*.65+vnoise(p*2.7)*.35)); }
+vec3 haze(vec3 col, vec3 wpos){
+  vec3 v=wpos-cameraPosition; float d=length(v); v/=max(d,1e-3);
+  float toSun=pow(max(dot(v,uSun),0.),6.);
+  float f=1.-exp(-pow(d*uFogDen,1.35));
+  return mix(col, mix(uFog,uFogSun,toSun), f);
+}`;
+
+type Swap = Record<string, string>;
+export interface Patch {
+  uniforms?: Record<string, THREE.IUniform>;
+  vertHead?: string;
+  vert?: Swap;
+  fragHead?: string;
+  frag?: Swap;
+  /** glsl expression multiplying direct sunlight */
+  sun?: string;
+}
+
+function swap(src: string, s: Swap = {}) {
+  for (const [k, v] of Object.entries(s)) {
+    if (!src.includes(k)) throw new Error(`shader anchor missing: ${k}`);
+    src = src.replace(k, v);
+  }
+  return src;
+}
+
+/** Extends a built-in material: haze and shared uniforms for all, plus whatever the caller adds. */
+export function patch<T extends THREE.Material>(mat: T, p: Patch = {}): T {
+  // same shader text, same program: only the uniforms differ
+  const id = JSON.stringify([p.vertHead, p.vert, p.fragHead, p.frag, p.sun]);
+  mat.customProgramCacheKey = () => id;
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, U, p.uniforms);
+    let v = swap(sh.vertexShader, p.vert);
+    v = v.replace('#include <common>', `#include <common>\n${HEAD}\n${p.vertHead ?? ''}`);
+    v = v.replace('#include <project_vertex>', `#include <project_vertex>
+      { vec4 wp_=vec4(transformed,1.);
+        #ifdef USE_INSTANCING
+          wp_=instanceMatrix*wp_;
+        #endif
+        vWPos=(modelMatrix*wp_).xyz; }`);
+    let f = sh.fragmentShader;
+    if (p.sun) {
+      const lights = THREE.ShaderChunk.lights_fragment_begin
+        .replaceAll('RE_Direct( directLight,', `directLight.color *= (${p.sun}); RE_Direct( directLight,`);
+      f = f.replace('#include <lights_fragment_begin>', lights);
+    }
+    f = swap(f, p.frag);
+    f = f.replace('#include <common>', `#include <common>\n${HEAD}\n${p.fragHead ?? ''}`);
+    f = f.replace('#include <opaque_fragment>', '#include <opaque_fragment>\n gl_FragColor.rgb=haze(gl_FragColor.rgb,vWPos);');
+    sh.vertexShader = v;
+    sh.fragmentShader = f;
+  };
+  return mat;
+}
+
+const loader = new THREE.TextureLoader();
+export function tex(name: string, opt: { srgb?: boolean; repeat?: boolean; aniso?: number; mip?: boolean; flip?: boolean } = {}) {
+  const t = loader.load(`${import.meta.env.BASE_URL}assets/${name}`);
+  t.colorSpace = opt.srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  if (opt.repeat !== false) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = opt.aniso ?? 8;
+  if (opt.flip === false) t.flipY = false;
+  if (opt.mip === false) { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; }
+  return t;
+}
+
+export const clamp = THREE.MathUtils.clamp;
+export const lerp = THREE.MathUtils.lerp;
+export const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+/** Frame-rate independent easing towards a target. */
+export const damp = (a: number, b: number, rate: number, dt: number) => lerp(a, b, 1 - Math.exp(-rate * dt));
