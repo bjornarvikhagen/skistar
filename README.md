@@ -2,6 +2,9 @@
 
 A sunny 3D downhill skiing game about style and flow. Runs in the browser.
 
+One mountain with three runs side by side, a chairlift up the middle and a lodge in the village. Ski down, change to
+another run on the way, take the lift back up for the view, or take your skis off and go for a walk.
+
     npm install
     npm run dev
 
@@ -21,10 +24,23 @@ game window. The game finds the beat itself. Songs are ignored by git and left o
 | Space | hold, then release to jump | |
 | Shift (X) | | grab |
 
-Let go before you land: the skier opens up and squares off by themselves. Over-rotate, clip a tree or land sideways and
+Let go to stop a spin. The skis stay the way you land them, so half a turn means skiing on backwards, and nothing turns
+you back. A flip gets its feet down by itself. Over-rotate, clip a tree or land sideways and
 you tumble. Press Space during a fall to get up sooner.
 
-P or Esc pauses, R starts over, M mutes. Gamepads work too.
+When you stop, buttons at the bottom of the screen show what you can do there:
+
+| Key | |
+| --- | --- |
+| F | skis off, skis on, right where you stand, anywhere on the mountain |
+| W, A, S, D or arrows | run, or walk with Shift |
+| W, A, S, D or arrows | on the lift: look around |
+| E | ride the lift, talk to someone, use the map or the gear rack in the lodge. On the lift: see it with your own eyes |
+| Space | on the lift: skip to the top. Otherwise stay on for the whole ride, about six minutes |
+
+Every trip from the top is scored, for the run you spent most of it on. The result shows beside the game; you keep going.
+
+P or Esc pauses, R starts over, M mutes. Gamepads work too: Y is E, B is F.
 
 ## How it fits together
 
@@ -33,9 +49,10 @@ screens and runs every frame.
 
 | Folder | What is in it |
 | --- | --- |
-| `src/game` | the game itself, scoring (`run.ts`), cameras, controls, drawing (`view.ts`, `post.ts`) |
+| `src/game` | the game itself, on skis (`game.ts`), on foot (`on-foot.ts`) and on the lift (`on-lift.ts`), scoring (`run.ts`), the people you meet (`crowd.ts`), cameras, controls, drawing (`view.ts`, `post.ts`) |
 | `src/skier` | ski physics (`skier.ts`), falls (`fall.ts`, `ragdoll.ts`), skeleton and poses (`model.ts`, `rig.ts`), skin, hair and cloth (`materials.ts`), gear |
-| `src/world` | track shape, snow, sky, mountains, spray and trails, with `forest/` and `props/` |
+| `src/people` | walking, and everyone who isn't skiing: how they look, what they do and what they say |
+| `src/world` | the mountain (`pistes.ts` has the numbers, `mountain.ts` the shape), snow, sky, peaks, spray and trails, with `forest/`, `props/` and `lodge/` |
 | `src/audio` | music, beat finding, sound effects |
 | `src/ui` | `html.ts` has the pages, `ui.ts` makes them work, `style.css` |
 | `tools` | scripts that built `public/assets` (Python 3 with `tools/requirements.txt`, Blender, ffmpeg) |
@@ -48,7 +65,9 @@ screens and runs every frame.
 
 ### Adding things
 
-- **A track**: add an entry to `TRACKS` in `src/world/track.ts`. Menu, map and medals follow from it.
+- **A run**: add an entry to `PISTES` in `src/world/pistes.ts`. Snow, trees, menu, maps and medals follow from it. Trails between
+  runs are in `LINKS`.
+- **Someone in the lodge or the village**: the lists at the top of `src/game/crowd.ts`. What they say is in `src/people/lines.ts`.
 - **Gear**: add an entry to `GEAR` in `src/skier/gear.ts`. New ones go last, because saved gear is stored by position.
 - **Something on the mountain**: write a builder in `src/world/props` that takes the `Site`, and call it in `props.ts`.
 - **A trick**: `src/skier/skier.ts` detects it, `src/game/run.ts` names it and gives points.
@@ -57,7 +76,7 @@ screens and runs every frame.
 ### Checking your work
 
     npm run check         types, lint and formatting (npm run fix repairs most of it)
-    npm test              plays the game in Chrome: menus, keyboard, gamepad, touch, gear, music
+    npm test              plays the game in Chrome: menus, skiing, walking, the lift, the map, gamepad, touch, gear, music
     npm run replay:save   records how the game plays and looks now
     npm run replay        plays it again and reports any difference
 
@@ -66,12 +85,13 @@ need Google Chrome; set `CHROME` if it is somewhere unusual.
 
 ## Credits
 
-Trees, rocks, snow, bark, wood and skies are built from CC0 scans by [Poly Haven](https://polyhaven.com).
+Trees, rocks, snow, bark, wood and skies, and the lodge with everything in it, are built from CC0 scans and models by
+[Poly Haven](https://polyhaven.com) (the full list is in `tools/lodge/README.md`).
 The mountains are the Lyngen Alps in Norway, from the [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)
 elevation dataset. Norway terrain data © Kartverket; Europe terrain data produced using Copernicus data and information
 funded by the European Union - EU-DEM layers.
 The rider is adapted from ["Snowboarder 3D Scan - Artec 3D"](https://sketchfab.com/3d-models/72889fe1cc804fb697f6b6b806cceede)
 by cimtech, licensed under [CC BY](https://creativecommons.org/licenses/by/4.0/): cut, reshaped, recoloured and rigged for this game.
 Keep this credit if you share the game. Helmet, goggles, boots, gloves and pack are CC0 models from [Mint](https://mint.gg/free-3d-models).
-The face is a CC0 model from [MakeHuman](http://www.makehumancommunity.org), not a real person.
+The heads, hair and hands of everyone you meet, and the skier's face, are CC0 models from [MakeHuman](http://www.makehumancommunity.org), not real people.
 Fonts: Anybody and Instrument Sans (SIL Open Font License).

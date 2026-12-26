@@ -32,12 +32,34 @@ async function play(options, steps) {
       await page.click(selector);
     },
     clickMap: (index) => game.click(`.run[data-i="${index}"]`),
-    async isRiding(track) {
+    /** At the top of a run, about to start. */
+    async isRiding(piste) {
       await this.until(`game.state === 'hud' && !game.busy`);
-      assert.equal(await this.read('game.TRACKS.indexOf(game.world.track.def)'), track);
+      assert.equal(await this.read('game.mountain.nearest(game.hero.pos.x, game.hero.s).index'), piste);
+      assert.ok(await this.read('game.run && game.count > 0 && game.hero.s < 5'));
       await wait(500);
-      assert.equal(await this.read('game.state'), 'hud', 'stays on the track');
+      assert.equal(await this.read('game.state'), 'hud', 'stays on the run');
     },
+    /** In the village, on foot. */
+    async walkInVillage() {
+      await this.click('#b-village');
+      await this.until(`game.state === 'hud' && !game.busy`);
+      assert.equal(await this.read('game.mode'), 'walk');
+    },
+    /** Puts the player on foot at a place, and waits until they are there. */
+    async goTo(x, s) {
+      await page.evaluate(
+        (atX, atS) => {
+          const { foot, world, hero } = window.game;
+          foot.start(hero.pos.clone().set(atX, world.floor(atX, -atS), -atS), 0);
+        },
+        x,
+        s,
+      );
+      await this.until(`Math.hypot(game.hero.pos.x - ${x}, game.hero.s - ${s}) < 1`);
+    },
+    offers: (label) =>
+      game.until(`document.querySelector('#prompt').textContent.includes(${JSON.stringify(label)})`),
     /** Skips the countdown. */
     start: () => page.evaluate('game.count = 0.01').then(() => game.until('game.hero.speed > 5')),
   };
@@ -53,32 +75,24 @@ describe('the game', { concurrency: 4 }, () => {
   });
   after(() => browser.close());
 
-  describe('entering a track', { concurrency: 4 }, () => {
-    test('one click on another track', () =>
+  describe('entering a run', { concurrency: 4 }, () => {
+    test('one click on another run', () =>
       play({}, async (game) => {
         await game.clickMap(2);
         await game.isRiding(2);
       }));
 
-    test('one click on the chosen track', () =>
+    test('one click on the chosen run', () =>
       play({}, async (game) => {
         await game.clickMap(0);
         await game.isRiding(0);
       }));
 
-    test('Enter while the track is still loading', () =>
-      play({}, async (game) => {
-        await game.press('ArrowRight');
-        await wait(150);
-        await game.press('Enter');
-        await game.isRiding(1);
-      }));
-
-    test('changing track quickly, then Enter', () =>
+    test('changing run quickly, then Enter', () =>
       play({}, async (game) => {
         for (const key of ['ArrowRight', 'ArrowLeft', 'ArrowRight', 'Enter']) {
           await game.press(key);
-          await wait(120);
+          await wait(60);
         }
         await game.isRiding(1);
       }));
@@ -94,10 +108,9 @@ describe('the game', { concurrency: 4 }, () => {
     test('arrow keys alone stay in the menu', () =>
       play({}, async (game) => {
         await game.press('ArrowRight');
-        await game.until('!game.busy');
         await wait(500);
         assert.equal(await game.read('game.state'), 'menu');
-        assert.equal(await game.read('game.world.track.def.id'), 'sweet');
+        assert.equal(await game.read('game.ui.sel'), 1);
       }));
   });
 
@@ -165,21 +178,273 @@ describe('the game', { concurrency: 4 }, () => {
       await game.until('!game.hero.grounded');
     }));
 
-  test('finishing: the score is saved and the next run starts', () =>
+  test('finishing: the score is saved and the game goes on', () =>
     play({}, async (game) => {
       await game.clickMap(0);
       await game.isRiding(0);
       await game.start();
       await game.read(() => {
-        const { hero } = window.game;
-        hero.reset(window.game.world.track.def.length - 25);
+        const { hero, LENGTH, mountain } = window.game;
+        hero.reset(LENGTH - 25, mountain.pistes[0].centre(LENGTH - 25));
         hero.vel.set(0, -4, -15);
       });
-      await game.until(`game.state === 'result'`);
+      await game.until('game.ui.showsResult');
+      assert.equal(await game.read('game.state'), 'hud');
       const best = JSON.parse(await game.read(`localStorage.getItem('hoh.best')`));
       assert.ok(best.sunny > 0);
-      await game.click('#r-next');
-      await game.isRiding(1);
+      await game.until('game.hero.speed < 2');
+      await game.offers('Skis off');
+      await game.press('KeyF');
+      await game.until(`game.mode === 'walk'`);
+      assert.ok(await game.read('game.ui.showsResult'), 'the results stay beside the game');
+      await game.click('#r-ok');
+      assert.equal(await game.read('game.ui.showsResult'), false);
+    }));
+
+  test('changing to another run on the way: the score counts for the longest part', () =>
+    play({}, async (game) => {
+      await game.clickMap(0);
+      await game.isRiding(0);
+      await game.start();
+      await game.read(() => {
+        const { hero, mountain } = window.game;
+        hero.reset(900, mountain.pistes[2].centre(900));
+        hero.vel.set(0, -4, -15);
+      });
+      await game.until('game.ui.sel === 2');
+      await game.until(`game.run.piste.def.id === 'crush'`);
+    }));
+
+  test('walking: keys walk where the camera looks, trees and lift towers are solid', () =>
+    play({}, async (game) => {
+      const { page } = game;
+      await game.walkInVillage();
+      await game.goTo(40, 2100);
+      await page.keyboard.down('KeyW');
+      await game.until('game.hero.s > 2102');
+      await page.keyboard.up('KeyW');
+      await game.read(() => {
+        const { world, hero } = window.game;
+        window.closest = 99;
+        const walked = window.game.foot.walker;
+        const post = world.props.obstacles.find((o) => Math.abs(o.x) < 1 && o.z > -1900 && o.z < -300);
+        const [x, z] = [post.x, post.z + 4];
+        window.game.foot.start(hero.pos.clone().set(x, world.floor(x, z), z), 0);
+        const watch = () => {
+          window.closest = Math.min(window.closest, Math.hypot(walked.pos.x - post.x, walked.pos.z - post.z));
+          window.beyond = walked.pos.z < post.z - 2;
+          requestAnimationFrame(watch);
+        };
+        watch();
+        window.postRadius = post.r;
+      });
+      await page.keyboard.down('KeyW');
+      await game.until('window.closest < window.postRadius + 0.6');
+      await wait(1000);
+      await page.keyboard.up('KeyW');
+      assert.ok(await game.read('window.closest > window.postRadius * 0.8'), 'does not walk through it');
+    }));
+
+  test('walking: every direction runs, Shift walks', () =>
+    play({}, async (game) => {
+      const { page } = game;
+      await game.walkInVillage();
+      const paces = async (...keys) => {
+        await game.goTo(40, 2090);
+        for (const key of keys) {
+          await page.keyboard.down(key);
+        }
+        await wait(900);
+        const pace = await game.read('game.foot.walker.speed');
+        for (const key of keys) {
+          await page.keyboard.up(key);
+        }
+        return pace;
+      };
+      for (const keys of [['KeyW'], ['KeyD'], ['KeyW', 'KeyA']]) {
+        assert.ok((await paces(...keys)) > 2.8, `${keys} runs`);
+      }
+      const slow = await paces('ShiftLeft', 'KeyW');
+      assert.ok(slow > 0.8 && slow < 2, 'Shift walks');
+    }));
+
+  test('skis: into the stairs of the lodge, fast and slow', () =>
+    play({}, async (game) => {
+      await game.walkInVillage();
+      const skiAt = (speed) =>
+        game.page.evaluate((v) => {
+          const { hero, world } = window.game;
+          const { at, yaw } = world.lodge.door;
+          window.game.onSkis(-at.z - Math.cos(yaw) * 9, at.x - Math.sin(yaw) * 9);
+          hero.safe = 0;
+          hero.yaw = yaw;
+          hero.vel.set(Math.sin(yaw) * v, 0, -Math.cos(yaw) * v);
+        }, speed);
+      const isOutside = 'game.world.lodge.keepOut(game.hero.pos.clone(), 0.01) === false';
+      await skiAt(12);
+      await game.until('game.hero.crashed');
+      await game.until('!game.hero.crashed');
+      assert.ok(await game.read(isOutside), 'gets up outside');
+      await skiAt(3);
+      await wait(2500);
+      assert.ok(await game.read(`!game.hero.crashed && ${isOutside}`), 'stops gently');
+    }));
+
+  test('skis: turn all the way round and climb the hill', () =>
+    play({}, async (game) => {
+      const { page } = game;
+      await game.walkInVillage();
+      await game.read(() => window.game.onSkis(1900, window.game.mountain.pistes[0].centre(1900)));
+      await page.keyboard.down('KeyA');
+      await game.until('Math.abs(game.hero.yaw) > 2.8');
+      await page.keyboard.up('KeyA');
+      const from = await game.read('game.hero.s');
+      await page.keyboard.down('KeyW');
+      await game.until(`game.hero.s < ${from - 6}`);
+      await page.keyboard.up('KeyW');
+    }));
+
+  test('landing: the skis stay the way they land', () =>
+    play({}, async (game) => {
+      await game.clickMap(0);
+      await game.until(`game.state === 'hud' && !game.busy`);
+      const landed = await game.read(() => {
+        const { game: g } = window;
+        const { hero, mountain } = g;
+        g.manual = true;
+        g.count = 0;
+        return [0.4, -0.7, Math.PI, 2 * Math.PI - 0.3].map((spin) => {
+          g.onSkis(100, mountain.pistes[0].centre(100));
+          hero.vel.set(0, 3, -12);
+          hero.pos.y += 1;
+          hero.takeOff();
+          hero.spin = spin;
+          for (let i = 0; i < 300 && !hero.grounded; i++) {
+            g.tick(1 / 60);
+          }
+          const seen = [];
+          for (let i = 0; i < 40; i++) {
+            g.tick(1 / 60);
+            const off = hero.yaw - hero.takeoffYaw - spin;
+            seen.push(Math.abs(Math.atan2(Math.sin(off), Math.cos(off))));
+          }
+          return { spin, crashed: hero.crashed, off: Math.max(...seen), speed: hero.speed };
+        });
+      });
+      for (const { spin, crashed, off, speed } of landed) {
+        assert.ok(!crashed && off < 0.02 && speed > 5, `spin ${spin}: turned by ${off}, speed ${speed}`);
+      }
+    }));
+
+  test('walking: works far up on the mountain, and skis go back on anywhere', () =>
+    play({}, async (game) => {
+      await game.walkInVillage();
+      await game.goTo(70, 1000);
+      await game.offers('Skis on');
+      const { yaw } = await game.read('({ yaw: game.foot.walker.yaw })');
+      await game.press('KeyF');
+      await game.until(`game.foot.isChanging`);
+      await game.until(`game.mode === 'ski'`);
+      await wait(800);
+      const stands = await game.read(
+        '({ off: Math.hypot(game.hero.pos.x - 70, game.hero.s - 1000), yaw: game.hero.yaw, v: game.hero.speed })',
+      );
+      assert.ok(stands.off < 0.1 && stands.v === 0, 'stands still in the same place');
+      assert.ok(Math.abs(stands.yaw - yaw) < 0.02, 'faces the same way');
+      await game.page.keyboard.down('KeyW');
+      await game.until('game.hero.speed > 3');
+      await game.page.keyboard.up('KeyW');
+      assert.equal(await game.read('game.run'), null, 'only a trip from the top is scored');
+    }));
+
+  test('the lift: get on, look around, skip to the top and ski off', () =>
+    play({}, async (game) => {
+      const { page } = game;
+      await game.walkInVillage();
+      await game.goTo(5, 2060);
+      await game.offers('Ride the lift');
+      await game.offers('Skis on');
+      await game.press('KeyF');
+      await game.until(`game.mode === 'ski'`);
+      await game.offers('Ride the lift');
+      await game.press('KeyE');
+      await game.until(`game.mode === 'lift' && game.lift.phase === 'riding'`);
+      const before = await game.read('game.cam.position.x - game.hero.pos.x');
+      await page.keyboard.down('KeyD');
+      await wait(700);
+      await page.keyboard.up('KeyD');
+      await wait(500);
+      const turned = await game.read('game.cam.position.x - game.hero.pos.x');
+      const lookedAt = await game.read('game.lift.camera.yaw');
+      assert.ok(Math.abs(turned - before) > 0.5, 'the keys look around');
+      await page.mouse.move(300, 300);
+      await page.mouse.move(700, 320, { steps: 8 });
+      await wait(2500);
+      const later = await game.read('game.lift.camera.yaw');
+      assert.ok(Math.abs(later - lookedAt) < 0.01, 'and the view stays there');
+      await game.press('KeyE');
+      await game.until('game.lift.ownEyes && game.cam.position.distanceTo(game.hero.pos) < 2');
+      await game.click('#prompt button[data-key=Space]');
+      await game.until(`!game.busy && game.hero.s < 60`);
+      await game.until(`game.mode === 'ski' && game.hero.grounded`);
+      assert.ok(await game.read('game.hero.s < 20 && Math.cos(game.hero.yaw) > 0.9'), 'faces the valley');
+      await page.keyboard.down('KeyW');
+      await game.until('game.run !== null');
+      await page.keyboard.up('KeyW');
+    }));
+
+  test('the lodge: walk in through the door, talk, use the map and the gear rack', () =>
+    play({}, async (game) => {
+      const { page } = game;
+      await game.walkInVillage();
+      await game.read(() => {
+        const { foot, world } = window.game;
+        const { at, yaw } = world.lodge.door;
+        foot.start(at, yaw);
+      });
+      await page.keyboard.down('KeyW');
+      await game.until('game.world.isIndoors(game.foot.walker.pos)');
+      await page.keyboard.up('KeyW');
+      assert.equal(await game.read('game.hero.model.gear'), 'off', 'leaves the skis outside');
+
+      const goTo = (what) =>
+        page.evaluate((expression) => {
+          const { at, yaw } = new Function('game', `return ${expression}`)(window.game);
+          window.game.foot.start(at, yaw);
+        }, what);
+      await goTo(`game.world.lodge.spots.find((spot) => spot.kind === 'fire')`);
+      await game.offers('Talk');
+      await game.press('KeyE');
+      await game.until(`document.querySelector('#says').classList.contains('on')`);
+      assert.ok((await game.read(`document.querySelector('#says').textContent.length`)) > 8);
+
+      await goTo(`game.world.lodge.things.find((thing) => thing.kind === 'map')`);
+      await game.offers('Look at the map');
+      await game.press('KeyE');
+      await game.until(`game.state === 'map'`);
+      await game.click('#m-close');
+
+      await goTo(`game.world.lodge.things.find((thing) => thing.kind === 'gear')`);
+      await game.offers('Change gear');
+      await game.press('KeyE');
+      await game.until(`game.state === 'gear'`);
+      await game.click('[data-k=jacket][data-i="2"]');
+      await game.click('#b-done');
+      assert.equal(await game.read('game.state + game.mode'), 'hudwalk', 'back where it was opened');
+    }));
+
+  test('the map: change the time of day and go somewhere else', () =>
+    play({}, async (game) => {
+      await game.clickMap(0);
+      await game.isRiding(0);
+      await game.press('Escape');
+      await game.click('#p-map');
+      await game.click('[data-sky="dusk"]');
+      await game.until(`!game.busy && game.world.sky === 'dusk'`);
+      assert.equal(await game.read('game.state'), 'map');
+      await game.click('[data-go="2"]');
+      await game.isRiding(2);
+      assert.equal(await game.read('game.world.sky'), 'dusk');
     }));
 
   for (const [width, height] of [
