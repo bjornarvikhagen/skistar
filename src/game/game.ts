@@ -485,13 +485,13 @@ export class Game {
     this.foot.stepOut(hero.pos.clone(), yaw);
   }
   /** Puts someone down on foot. */
-  private onFoot(at: THREE.Vector3, yaw: number) {
+  private onFoot(at: THREE.Vector3, yaw: number, pitch?: number) {
     this.wasKnocked = false;
     this.mode = 'walk';
     this.hero.reset(-at.z, at.x); // nobody walks off in the middle of a fall
     this.hero.frozen = true;
     this.hero.model.gear = 'carried';
-    this.foot.start(at, yaw);
+    this.foot.start(at, yaw, pitch);
   }
   private onLift() {
     const { hero, foot } = this;
@@ -510,12 +510,18 @@ export class Game {
   private leaveLift() {
     const { hero, lift } = this;
     if (this.wasWalking) {
-      this.onFoot(lift.pos, lift.yaw);
+      // Walk straight through the opening between the ski racks.
+      const { floor } = this.world.stage;
+      const yaw = Math.atan2(floor.x - lift.pos.x, lift.pos.z - floor.z);
+      this.onFoot(lift.pos, lift.looked ? lift.yaw : yaw, lift.looked ? undefined : -0.04);
       return;
     }
     this.onSkis(-lift.pos.z, lift.pos.x);
     hero.yaw = lift.yaw;
     hero.vel.set(0, 0, -3);
+    if (!lift.looked) {
+      this.chase.takeOver(this.view.cam, lift.arrivalYaw, hero.pos);
+    }
   }
   private skipLift() {
     void this.travel.go(() => {
@@ -540,7 +546,8 @@ export class Game {
   /** The person beside the player has something to say now and then. */
   private chatOnLift(dt: number) {
     const { chat, lift, ui } = this;
-    const companion = lift.phase === 'riding' ? this.locals.companion(lift.chair) : undefined;
+    const companion =
+      lift.phase === 'riding' && lift.left > 9 ? this.locals.companion(lift.chair) : undefined;
     if (!companion) {
       return;
     }

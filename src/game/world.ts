@@ -11,7 +11,8 @@ import type { MapLine } from '../world/lodge/pictures';
 import { SKIES, type SkyKey, type WeatherKey } from '../world/looks';
 import type { Mountain } from '../world/mountain';
 import { addPark } from '../world/park';
-import { PARTY, Stage } from '../world/party/stage';
+import { PARTY } from '../world/party/plan';
+import { Stage } from '../world/party/stage';
 import { LIFT_X, LIMITS, LODGE, PARK, LENGTH as RUN_LENGTH } from '../world/pistes';
 import { Props } from '../world/props/props';
 import { Terrain } from '../world/terrain';
@@ -90,7 +91,7 @@ export class World {
         ...world.props.clearings,
         ...world.village.clearings,
         ...HERDS,
-        { x: PARTY.x, s: PARTY.s, radius: 26 },
+        { x: PARTY.x, s: PARTY.s, radius: 32 },
         { x: LODGE.x, s: LODGE.s, radius: world.lodge.radius + 3 },
       ],
       [TREE],
@@ -208,11 +209,17 @@ export class World {
   }
   /** Keeps skis, and people who fall, out of every house. Returns false if `p` was outside. */
   keepOut(p: THREE.Vector3, radius: number) {
-    return this.lodge.keepOut(p, radius) || this.village.cabins.keepOut(p, radius);
+    return (
+      this.stage.keepOut(p, radius) || this.lodge.keepOut(p, radius) || this.village.cabins.keepOut(p, radius)
+    );
   }
   /** How far a camera sees from one point towards another before a wall, 0 to 1. */
   sightLine(from: THREE.Vector3, to: THREE.Vector3) {
-    return Math.min(this.lodge.sightLine(from, to), this.village.cabins.sightLine(from, to));
+    return Math.min(
+      this.lodge.sightLine(from, to),
+      this.stage.sightLine(from, to),
+      this.village.cabins.sightLine(from, to),
+    );
   }
 
   /** Moves someone on foot out of trees, towers and walls, and keeps them on the mountain. */
@@ -232,6 +239,7 @@ export class World {
         p.z = z + dz * out;
       }
     });
+    this.stage.keepOut(p, radius);
     p.x -= this.mountain.beside(p.x, -p.z);
     p.z = -clamp(-p.z, LIMITS.top, LIMITS.bottom);
   }

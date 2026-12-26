@@ -3,7 +3,7 @@ import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { Lamp } from '../lodge/light';
 import { GLOW } from '../lodge/light';
 import { about, type Parts, rod, timber, turned, wrap } from '../lodge/parts';
-import { pickFrom, Things } from '../lodge/things';
+import { pickFrom, skis, Things } from '../lodge/things';
 import { BED, type CabinPlan, COUNTER, SEAT, TABLE } from './plan';
 
 const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -371,15 +371,7 @@ export class Furnishing extends Things {
       inside.add('beam', bar, { at: [(from + x) / 2, y, z - 0.18], tint: LEGS });
     }
     pairs.forEach(([tint, stripe], i) => {
-      this.skis(
-        inside,
-        vec(from + 0.15 + i * 0.36, 0, z - 0.34),
-        0,
-        0.12,
-        tint,
-        stripe,
-        1.6 + (i % 3) * 0.08,
-      );
+      skis(inside, vec(from + 0.15 + i * 0.36, 0, z - 0.34), 0, 0.12, tint, stripe, 1.6 + (i % 3) * 0.08);
     });
     // helmets over them
     const back = this.shelf((from + x) / 2, 2.2, x - from);
@@ -418,7 +410,7 @@ export class Furnishing extends Things {
     this.plate(table.x - 0.1, TABLE, table.z - 0.05);
     this.put('croissant', { at: [table.x - 0.1, TABLE + 0.005, table.z - 0.05], scale: 0.8 });
     this.picture(-1, 0.4, '#d98f7a');
-    this.skis(this.inside, vec(-x + 0.3, 0, -0.1), 0, 0.1, '#c8452e', '#f4ead2');
+    skis(this.inside, vec(-x + 0.3, 0, -0.1), 0, 0.1, '#c8452e', '#f4ead2');
   }
 
   protected hut() {

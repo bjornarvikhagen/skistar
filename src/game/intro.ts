@@ -140,9 +140,10 @@ export class Intro {
         fov = 64;
         break;
       case 'party':
-        at.copy(stage.place(0, 0, 1.8));
-        eye.copy(stage.place(lerp(-4, 0.7, t), lerp(-13, -3.1, t), lerp(3.1, 1.7, t)));
-        fov = 53;
+        // Sweep in from above the lift to the DJs under the crowded balcony.
+        at.copy(stage.place(lerp(-1, 0, t), 0, lerp(6.4, 1.6, t)));
+        eye.copy(stage.place(lerp(20, -2, t), lerp(-35, -4.9, t), 2.55 + 12 * (1 - t) ** 2));
+        fov = 54;
         break;
     }
     eye.y = Math.max(eye.y, mountain.height(eye.x, -eye.z) + 0.4);

@@ -772,6 +772,75 @@ describe('the game', { concurrency: 4 }, () => {
       assert.ok(slow.said.includes('Taken by the avalanche'), JSON.stringify(slow));
     }));
 
+  test('the summit: the lift faces the party and every seat has a clear way down', () =>
+    play({}, async (game) => {
+      const result = await game.read(async () => {
+        const g = window.game;
+        g.manual = true;
+        await g.startInVillage();
+        g.view.draw = () => {};
+        const { hero, world, lift, party } = g;
+        const { stage } = world;
+        const chairs = world.props.lift;
+        const lane = [];
+        for (const seat of [0, 1, 2, 3]) {
+          lift.start(chairs.boarding, 0);
+          lift.seat = seat;
+          chairs.skip(lift.left);
+          lift.phase = 'riding';
+          for (let i = 0; i < 400; i++) {
+            chairs.skip(1 / 60);
+            if (lift.tick(1 / 60, { x: 0, y: 0 }, i / 60, g.view.cam)) {
+              break;
+            }
+          }
+          const at = lift.pos.clone();
+          const open = (p) => {
+            const free = p.clone();
+            free.y = world.floor(p.x, p.z);
+            world.push(free, 0.45, true);
+            party.push(free, 0.45);
+            return Math.hypot(free.x - p.x, free.z - p.z) < 0.001;
+          };
+          let clear = true;
+          for (let z = at.z; z > 0; z -= 0.25) {
+            clear &&= open(at.clone().setZ(z));
+          }
+          lane.push(clear && at.z > 20 && at.x > chairs.leaving.x + 5);
+        }
+        // A pedestrian gets off and heads straight for the entrance.
+        g.onLift();
+        lift.phase = 'riding';
+        chairs.skip(lift.left - 1);
+        for (let i = 0; i < 350 && g.mode === 'lift'; i++) {
+          g.tick(1 / 60);
+        }
+        g.tick(1 / 60);
+        const framed = stage.place(0, 3, 6).project(g.view.cam);
+        const distance = hero.pos.distanceTo(stage.floor);
+        g.controls.walk = () => ({ x: 0, ahead: 1, run: true });
+        for (let i = 0; i < 360 && !party.isOnFloor(hero.pos); i++) {
+          g.tick(1 / 60);
+        }
+        const wall = stage.place(6, 2);
+        world.push(wall, 0.3);
+        return {
+          lane,
+          distance,
+          framed: framed.toArray(),
+          dancing: party.isOnFloor(hero.pos),
+          wall: wall.distanceTo(stage.place(6, 2)),
+          camera: world.sightLine(stage.place(6, 0, 1.6), stage.place(6, 4, 1.6)),
+        };
+      });
+      assert.deepEqual(result.lane, [true, true, true, true]);
+      assert.ok(result.distance < 22, 'the dance floor is a short walk from the chair');
+      const [x, y, z] = result.framed;
+      assert.ok(Math.abs(x) < 0.5 && Math.abs(y) < 0.7 && Math.abs(z) < 1, 'the chalet is in view');
+      assert.ok(result.dancing, 'walk straight into the dance area');
+      assert.ok(result.wall > 0.6 && result.camera < 0.5, 'the chalet stops walkers and the camera');
+    }));
+
   test('the afterski: dance on the floor, talk to the DJ, and nobody walks through the stage', () =>
     play({}, async (game) => {
       await game.walkInVillage();
@@ -782,12 +851,15 @@ describe('the game', { concurrency: 4 }, () => {
       await game.until('game.hero.model.pose.dance > 0.8');
       await game.press('Space');
       await game.until('game.hero.model.pose.dance < 0.2');
-      const dj =
-        await game.read(`(() => { const { person } = game.party.people[0]; const p = person.model.root.position;
-        return { name: person.name, activity: person.activity, x: p.x, s: -p.z }; })()`);
+      const dj = await game.read('(({name, activity}) => ({name, activity}))(game.party.people[0].person)');
       assert.equal(dj.activity, 'decks');
-      await game.goTo(dj.x, dj.s - 1.35);
-      const line = await game.page.evaluate(() => window.game.party.talk(window.game.party.people[0].person));
+      const booth = await game.read('(({x,z}) => [x,-z])(game.world.stage.place(0.62,-1.36))');
+      await game.goTo(...booth);
+      await game.offers('Talk');
+      const line = await game.page.evaluate(() => {
+        const { party, hero } = window.game;
+        return party.talk(party.near(hero.pos));
+      });
       assert.equal(line.name, dj.name);
       assert.ok(line.line.length > 5);
       const inside =

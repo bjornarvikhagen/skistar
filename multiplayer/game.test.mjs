@@ -10,6 +10,15 @@ async function until(page, condition) {
   });
 }
 
+/** The buttons of the menu can be clicked once it has faded in. */
+async function openFromMenu(page) {
+  await until(
+    page,
+    'game.state === "menu" && getComputedStyle(document.querySelector("#menu")).opacity === "1"',
+  );
+  await page.click('#menu .mp-open');
+}
+
 async function openRoom(page) {
   if (await page.evaluate('game.state === "hud"')) {
     await page.keyboard.press('Escape');
@@ -25,7 +34,7 @@ test('two browsers share a start, ski, meet at the lodge and leave', async (t) =
   const browser = await openBrowser();
   t.after(() => browser.close());
   const { page: a, errors: first } = await browser.open();
-  await a.click('#menu .mp-open');
+  await openFromMenu(a);
   await a.type('#mp-name', 'Meg');
   assert.equal(await a.evaluate('game.state'), 'menu', 'typing a name does not open gear');
   await a.click('#mp-create');
@@ -103,11 +112,11 @@ test('two players crash into each other', async (t) => {
   t.after(() => browser.close());
   const { page: a, errors: first } = await browser.open();
   const { page: b, errors: second } = await browser.open();
-  await a.click('#menu .mp-open');
+  await openFromMenu(a);
   await a.type('#mp-name', 'Meg');
   await a.click('#mp-create');
   await until(a, 'game.multiplayer.connected');
-  await b.click('#menu .mp-open');
+  await openFromMenu(b);
   await b.type('#mp-name', 'Lars');
   await b.type('#mp-code', await a.$eval('#mp-key', (el) => el.textContent));
   await b.click('#mp-join');

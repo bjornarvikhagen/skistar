@@ -6,9 +6,28 @@ import { snowBank } from '../lodge/building';
 import type { LodgeMaterials } from '../lodge/materials';
 import { Parts, rod, timber, turned, wrap } from '../lodge/parts';
 import type { Site } from '../props/site';
+import { box, leave, sightPast } from '../solids';
+import { addChalet } from './chalet';
+import { DECK, ENTRANCE, PARTY, WINGS } from './plan';
 
-/** Where the afterski is, on the summit. The stage has its back to the valley, so the crowd looks at the view. */
-export const PARTY = { x: 62, s: -17, turn: Math.PI };
+const WALLS = [
+  box(-3, 7.6, 18, 6, -1, 9),
+  box(-3, 6.85, 18.55, 7.55, 3.15, 4.65),
+  box(0, 0.32, 1.7, 1.27, -1, 1.36),
+  box(-2.45, 0.24, 0.75, 1.55, -1, 0.36),
+  box(2.45, 0.24, 0.75, 1.55, -1, 0.36),
+  box(-11.85, -6.4, 1.2, 3.32, -1, 3.15),
+  ...ENTRANCE.map(({ x0, x1, z }) => box((x0 + x1) / 2, z - 0.24, (x1 - x0) / 2, 0.55, -1, 1.95)),
+  ...WINGS.map(({ left, right, front }) => ({
+    x0: left,
+    x1: right,
+    z0: front,
+    z1: 1.6,
+    y0: -1,
+    y1: DECK + 1.25,
+  })),
+];
+
 /** metres from the middle of the stage to the middle of the dance floor, uphill */
 const FLOOR = 7;
 /** the height of the stage, and of the table the decks stand on */
@@ -21,6 +40,10 @@ const COLOURS = ['#ff5a36', '#ffb52e', '#ff4f9a', '#4c7dff', '#28d0c0'];
 export class Stage {
   /** the middle of the dance floor */
   readonly floor: THREE.Vector3;
+  readonly origin = new THREE.Matrix4();
+  private inverse = new THREE.Matrix4();
+  private local = new THREE.Vector3();
+  private eye = new THREE.Vector3();
   private beams: THREE.Mesh;
   private colour = new THREE.Color();
   private next = new THREE.Color();
@@ -33,7 +56,10 @@ export class Stage {
   ) {
     const { x, s, turn } = PARTY;
     const parts = new Parts();
-    parts.origin.makeRotationY(turn).setPosition(x, site.mountain.ground(x, s), -s);
+    this.origin.makeRotationY(turn).setPosition(site.spot(x, s));
+    this.inverse.copy(this.origin).invert();
+    parts.origin.copy(this.origin);
+    addChalet(parts, site.group);
     this.floor = this.place(0, -FLOOR);
     addPlatform(parts);
     addBooth(parts);
@@ -43,8 +69,16 @@ export class Stage {
     }
     addStringLights(parts);
     this.addBar(parts);
-    addSnowCannon(parts, 7.6, 2.6);
-    this.block(7.6, 2.6, 0.8);
+    addSnowCannon(parts, 16.8, 0.2);
+    this.block(16.8, 0.2, 0.8);
+    for (const side of [-1, 1]) {
+      for (const z of [-2, -13]) {
+        this.block(side * 8.4, z, 0.13);
+      }
+      this.block(side * 8, -0.22, 0.25);
+      this.block(side * 4, -0.22, 0.2);
+    }
+    this.block(-12, -0.22, 0.25);
     for (const [bx, bz] of [
       [-7, -4],
       [7.2, -5.5],
@@ -64,13 +98,23 @@ export class Stage {
       addDeckChair(parts, cx, cz, facing, COLOURS[i % COLOURS.length]);
       this.block(cx, cz, 0.6);
     });
-    addParasol(parts, 11.6, -3.6, '#e2553a');
-    addParasol(parts, 11.9, -8.1, '#e9b44c');
+    parts.origin.multiply(new THREE.Matrix4().makeTranslation(0, DECK, 0));
+    addParasol(parts, 13.3, -3.5, '#ba3822');
+    addParasol(parts, 13.3, -7.4, '#ba3822');
+    addParasol(parts, -18, -3.8, '#ba3822');
+    addParasol(parts, -18, -8, '#ba3822');
+    parts.origin.copy(this.origin);
     site.group.add(parts.build(materials, ['glow', 'rooms']));
     this.addLettering();
-    this.block(0, 0, 1.2);
-    this.block(-1.4, 0.2, 1.1);
-    this.block(1.4, 0.2, 1.1);
+    for (const bx of [-17, -8, 0, 8, 13]) {
+      const at = this.place(bx, 0);
+      lamps.add(at.x, -at.z, 12, '#ffab69', 2);
+      site.shade(at.x, -at.z, 7, 5);
+    }
+    for (const side of [-1, 1]) {
+      const at = this.place(side * 7, -14);
+      lamps.add(at.x, -at.z, 7, '#ffaf55', 2.2);
+    }
     lamps.add(this.floor.x, -this.floor.z, 17, '#ffae66', 2.6);
     lamps.add(x, s, 9, '#ffc58a', 2.5);
     const { uParty } = NIGHT_LIGHTS;
@@ -81,11 +125,32 @@ export class Stage {
     site.group.add(this.beams);
   }
 
-  /** A place next to the stage: metres to its left (as seen from the crowd: right) and behind it. */
+  /** Metres across the stage, back from the DJ, and up from the terrace. */
   place(right: number, back: number, above = 0) {
-    const { x, s } = PARTY;
-    // the stage is turned half round
-    return this.site.spot(x - right, s + back, above);
+    return new THREE.Vector3(right, above, back).applyMatrix4(this.origin);
+  }
+
+  keepOut(p: THREE.Vector3, radius: number) {
+    if (Math.abs(p.z + PARTY.s) > 32 || Math.abs(p.x - PARTY.x) > 32) {
+      return false;
+    }
+    this.local.copy(p).applyMatrix4(this.inverse);
+    if (!leave(WALLS, this.local, radius)) {
+      return false;
+    }
+    p.copy(this.local).applyMatrix4(this.origin);
+    return true;
+  }
+
+  sightLine(from: THREE.Vector3, to: THREE.Vector3) {
+    if (Math.abs(from.z + PARTY.s) > 36) {
+      return 1;
+    }
+    return sightPast(
+      WALLS,
+      this.local.copy(from).applyMatrix4(this.inverse),
+      this.eye.copy(to).applyMatrix4(this.inverse),
+    );
   }
 
   private block(right: number, back: number, r: number) {
@@ -158,9 +223,6 @@ export class Stage {
         strength: 2.2,
       });
     }
-    for (const dx of [-3, -1.8, -0.6, 0.6, 1.8, 3]) {
-      this.block(bx, bz + dx, 0.85);
-    }
   }
 
   /** The name of the party on the front of the booth, shining a little more on every beat. */
@@ -189,6 +251,7 @@ export class Stage {
       ),
     );
     // on the side of the crowd
+    letters.rotation.y = PARTY.turn - Math.PI;
     letters.position.copy(this.place(0, -0.96, STAGE + 0.5));
     this.site.group.add(letters);
   }
@@ -212,21 +275,10 @@ function addPlatform(parts: Parts) {
     parts.add('wood', board, { at: [0, STAGE - 0.035, -1.2 + i * 0.262] });
   }
   parts.add('planks', timber('planks', 6.3, 1.2, 3.1), { at: [0, STAGE - 0.68, 0.24], tint: '#c89a72' });
-  // two timber posts and a beam over the stage
-  for (const side of [-1, 1]) {
-    parts.add('beam', timber('beam', 0.2, 4.6, 0.2, 0.03), { at: [side * 3, 1.8, 1.4], tint: '#d8c4b0' });
-    parts.add('beam', timber('beam', 0.12, 1.1, 0.12), {
-      at: [side * 2.62, 3.62, 1.4],
-      turn: [0, 0, side * 0.8],
-      tint: '#d8c4b0',
-    });
-  }
-  parts.add('beam', timber('beam', 6.7, 0.22, 0.2, 0.03), { at: [0, 4.05, 1.4], tint: '#d8c4b0' });
-  parts.add('settledSnow', snowBank(6.6, 0.13, 0.15), { at: [0, 4.15, 1.4] });
-  // lamps that turn hang under the beam
+  // The lamps hang under the front edge of the gallery.
   for (const x of LAMPS) {
     parts.add('paint', new THREE.CylinderGeometry(0.11, 0.14, 0.3, 14), {
-      at: [x, 3.78, 1.32],
+      at: [x, 3, -0.56],
       turn: [0.7, 0, 0],
       tint: BLACK,
     });
@@ -358,13 +410,11 @@ function addStringLights(parts: Parts) {
     for (const { x, z } of poles) {
       parts.add('beam', new THREE.CylinderGeometry(0.06, 0.09, 5.2, 10), { at: [x, 1.85, z] });
     }
-    const start = new THREE.Vector3(side * 3, 4.15, 1.4);
+    const start = new THREE.Vector3(side * 5.4, 4.55, -0.7);
     const lines = [
       [start, poles[0]],
       [start, poles[1]],
       [poles[0], poles[1]],
-      ...(side > 0 ? [[poles[1], poles[1].clone().setX(-8.4)]] : []),
-      ...(side > 0 ? [[poles[0], poles[0].clone().setX(-8.4)]] : []),
     ];
     for (const [from, to] of lines) {
       const count = Math.round(from.distanceTo(to) / 0.62);
@@ -540,7 +590,7 @@ function makeBeams() {
       vertexShader: /* glsl */ `attribute vec3 beam; uniform float uTime; varying float vFar; varying vec3 vTone; varying vec3 vN,vV;
       void main(){ vec3 p=position; float i=beam.y; float yaw=sin(uTime*.7+i*1.9)*.55, tip=-.22+sin(uTime*.9+i*2.3)*.2;
         vec3 n=normalize(vec3(p.xy,0.)); mat3 X=mat3(1.,0.,0.,0.,cos(tip),sin(tip),0.,-sin(tip),cos(tip)), Y=mat3(cos(yaw),0.,-sin(yaw),0.,1.,0.,sin(yaw),0.,cos(yaw));
-        p=Y*(X*p); n=Y*(X*n); p+=vec3(beam.x,3.75,1.3); vFar=beam.z; vTone=.5+.5*cos(vec3(0.,2.1,4.2)+i*1.3+uTime*.25);
+        p=Y*(X*p); n=Y*(X*n); p+=vec3(beam.x,2.96,-0.62); vFar=beam.z; vTone=.5+.5*cos(vec3(0.,2.1,4.2)+i*1.3+uTime*.25);
         vec4 v=modelViewMatrix*vec4(p,1.); vN=normalMatrix*n; vV=-v.xyz; gl_Position=projectionMatrix*v; }`,
       fragmentShader: /* glsl */ `uniform float uNight,uBeat; varying float vFar; varying vec3 vTone,vN,vV;
       void main(){ float soft=pow(abs(dot(normalize(vN),normalize(vV))),1.5); gl_FragColor=vec4(vTone*soft*pow(max(0.,1.-vFar),1.6)*(.12+.3*uBeat)*uNight,1.); }`,

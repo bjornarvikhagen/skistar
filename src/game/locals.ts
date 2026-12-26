@@ -617,6 +617,10 @@ function steer({ skier, i }: Local, piste: Piste, others: Local[], player: THREE
   if (behind > 0 && behind < HEARS && Math.abs(player.x - pos.x) < 3) {
     x = pos.x + (Math.sign(pos.x - player.x) || side) * 6; // someone is coming: make way
   }
+  // Stay in the lane between the lift and the terrace until clear of the last parasol.
+  if (s < 0) {
+    x += (Math.min(x, 13) - x) * smooth(0, -12, s);
+  }
   const wanted = clamp(Math.atan2(x - pos.x, 14), -1.25, 1.25);
   input.steer = clamp((wanted - skier.yaw) * 2.2, -1, 1);
   input.brake = skier.speed > (s > LENGTH - 60 ? Math.min(top, 11) : top);

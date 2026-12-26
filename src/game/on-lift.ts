@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { damp, lerp, smooth } from '../math';
 import type { SkierModel } from '../skier/model';
 import type { Ground } from '../world/mountain';
+import { PARTY } from '../world/party/plan';
 import { type ChairPlace, type Lift, SEAT_BELOW, SEATS } from '../world/props/lift';
 import { type Look, OrbitCamera } from './cameras';
 
@@ -152,26 +153,44 @@ export class OnLift {
     return false;
   }
 
+  /** Across the unloading lane, towards the stage. */
+  get arrivalYaw() {
+    return Math.atan2(PARTY.x - this.pos.x, this.pos.z + PARTY.s);
+  }
+
   /** On the way up the camera sits in front of the chair, with the valley behind you. */
   private film(dt: number, look: Look, time: number, cam: THREE.PerspectiveCamera) {
     const isUp = this.phase === 'riding';
-    this.looked ||= isUp && (look.x !== 0 || look.y !== 0);
+    this.looked ||= this.phase !== 'waiting' && (look.x !== 0 || look.y !== 0);
     this.model.root.visible = !(isUp && this.ownEyes);
     if (isUp && this.ownEyes) {
       const eyes = EYES.clone().applyQuaternion(this.turn).add(this.pos);
       this.camera.lookFrom(cam, eyes, look);
       return;
     }
+    // Frame the full roofline as the chair turns in. Leave the view alone after manual input.
+    const leaving = this.phase === 'leaving';
+    const reveal = !this.looked && leaving ? smooth(0, 1.35, this.time) : 0;
+    const valley = Math.sin(time * 0.07) * 0.6 + 0.25;
+    let behind: number | undefined = this.yaw;
+    if (isUp) {
+      behind = this.looked ? undefined : lerp(valley, 0.28, smooth(13, 5, this.left));
+    } else if (reveal) {
+      behind = lerp(0.28, this.arrivalYaw, reveal);
+    }
+    if (reveal > 0) {
+      this.camera.pitch = damp(this.camera.pitch, lerp(0.16, -0.115, reveal), 2, dt);
+    }
     this.distance = damp(this.distance, isUp ? 3.5 : 4.6, 1.5, dt);
     this.camera.update(
       cam,
       {
-        at: this.pos.clone().setY(this.pos.y + (isUp ? 0.95 : 1.3)),
+        at: this.pos.clone().setY(this.pos.y + (isUp ? 0.95 : 1.3) + reveal * 0.75),
         distance: this.distance,
         // drifts slowly over the valley until you look around yourself
-        behind: isUp ? (this.looked ? undefined : Math.sin(time * 0.07) * 0.6 + 0.25) : this.yaw,
-        rate: isUp ? 0.5 : 2,
-        fov: 56,
+        behind,
+        rate: isUp ? 0.5 : 2.6,
+        fov: 56 + 5 * reveal,
         floor: this.ground,
       },
       look,

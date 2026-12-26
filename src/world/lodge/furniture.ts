@@ -26,7 +26,7 @@ import {
   TABLES,
   WOODPILE,
 } from './plan';
-import { pickFrom, Things } from './things';
+import { pickFrom, skis, Things } from './things';
 
 const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
@@ -378,8 +378,8 @@ export class Furniture extends Things {
     this.candle(-1.36, shelf, 4.88, 0.08);
     this.candle(1.6, shelf, 4.92, 0.15);
     this.put('jug_01', { at: [-0.85, shelf, 4.94], turn: [0, 2.6, 0] });
-    this.skis(inside, vec(-0.42, 2.75, 5.22), 0.62, 0, '#c4452d', '#f2e4c4', 1.55);
-    this.skis(inside, vec(0.42, 2.75, 5.19), -0.62, 0, '#c4452d', '#f2e4c4', 1.55);
+    skis(inside, vec(-0.42, 2.75, 5.22), 0.62, 0, '#c4452d', '#f2e4c4', 1.55);
+    skis(inside, vec(0.42, 2.75, 5.19), -0.62, 0, '#c4452d', '#f2e4c4', 1.55);
   }
 
   /** A split log with pale ends. */
@@ -522,7 +522,7 @@ export class Furniture extends Things {
       ['#22252b', '#e0a02a'],
     ];
     pairs.forEach(([tint, stripe], i) => {
-      this.skis(inside, vec(from + 0.12 + i * 0.29, 0, wall - 0.36), 0, 0.12, tint, stripe);
+      skis(inside, vec(from + 0.12 + i * 0.29, 0, wall - 0.36), 0, 0.12, tint, stripe);
     });
   }
 
@@ -547,8 +547,8 @@ export class Furniture extends Things {
     const backing = new THREE.CylinderGeometry(0.34, 0.34, 0.02, 28).rotateZ(Math.PI / 2);
     inside.add('cloth', backing, { at: [x + 0.012, 1.7, 0.2], tint: '#3c2a1e' });
     // old skis above the bar and beside the chimney
-    this.skis(inside, vec(3.3, 2.7, 5.95), 1.2, 0, '#7a4a2a', '#c99a62', 2);
-    this.skis(inside, vec(3.3, 2.7, 5.9), -1.2, 0, '#7a4a2a', '#c99a62', 2);
+    skis(inside, vec(3.3, 2.7, 5.95), 1.2, 0, '#7a4a2a', '#c99a62', 2);
+    skis(inside, vec(3.3, 2.7, 5.9), -1.2, 0, '#7a4a2a', '#c99a62', 2);
     // round tops on the barrels
     for (const [i, at] of BARRELS.entries()) {
       const isOutside = i === BARRELS.length - 1;
@@ -645,36 +645,7 @@ export class Furniture extends Things {
     }
     this.put('wooden_axe_02', { at: [x1 + 0.2, 0.42, z + 0.12], turn: [-0.2, 2.8, 0], scale: 1.45 }, outside);
 
-    // skis left by the guests
-    const rack = SKI_RACK;
-    for (const railY of [0.55, 1.25]) {
-      outside.add('wood', timber('wood', rack.x1 - rack.x0, 0.07, 0.09), {
-        at: [(rack.x0 + rack.x1) / 2, railY, rack.z + 0.02],
-      });
-    }
-    for (const x of [rack.x0, rack.x1]) {
-      outside.add('wood', timber('wood', 0.09, 1.4, 0.09), { at: [x, 0.7, rack.z + 0.04] });
-      outside.add('wood', timber('wood', 0.09, 0.07, 0.6), { at: [x, 0.035, rack.z - 0.05] });
-    }
-    const colours: [string, string][] = [
-      ['#e8553b', '#fff2d8'],
-      ['#2d3a4c', '#58b4c9'],
-      ['#f2c230', '#30322f'],
-      ['#efe8da', '#d9446c'],
-      ['#3d7a66', '#f2c230'],
-      ['#7f4bb0', '#f7d7e8'],
-    ];
-    colours.forEach(([tint, stripe], i) => {
-      this.skis(
-        outside,
-        vec(rack.x0 + 0.25 + i * 0.36, 0, rack.z - 0.26),
-        about(0, 0.02) || 0.001,
-        0.16,
-        tint,
-        stripe,
-        about(1.7, 0.08),
-      );
-    });
+    skiRack(outside, SKI_RACK);
 
     // a bench in the sun
     const bench = PORCH_BENCH;
@@ -698,4 +669,36 @@ export class Furniture extends Things {
     this.put('metal_jug', { at: [-1.75, 0, FRONT - 0.3], scale: 1.9 }, outside);
     this.put('wooden_bucket_01', { at: [2.4, 0, FRONT - 0.32], turn: [0, 0.5, 0], scale: 0.75 }, outside);
   }
+}
+
+/** Skis left by guests outside the lodge and on the summit. */
+export function skiRack(outside: Parts, rack: typeof SKI_RACK) {
+  for (const railY of [0.55, 1.25]) {
+    outside.add('wood', timber('wood', rack.x1 - rack.x0, 0.07, 0.09), {
+      at: [(rack.x0 + rack.x1) / 2, railY, rack.z + 0.02],
+    });
+  }
+  for (const x of [rack.x0, rack.x1]) {
+    outside.add('wood', timber('wood', 0.09, 1.4, 0.09), { at: [x, 0.7, rack.z + 0.04] });
+    outside.add('wood', timber('wood', 0.09, 0.07, 0.6), { at: [x, 0.035, rack.z - 0.05] });
+  }
+  const colours: [string, string][] = [
+    ['#e8553b', '#fff2d8'],
+    ['#2d3a4c', '#58b4c9'],
+    ['#f2c230', '#30322f'],
+    ['#efe8da', '#d9446c'],
+    ['#3d7a66', '#f2c230'],
+    ['#7f4bb0', '#f7d7e8'],
+  ];
+  colours.forEach(([tint, stripe], i) => {
+    skis(
+      outside,
+      vec(rack.x0 + 0.25 + i * 0.36, 0, rack.z - 0.26),
+      about(0, 0.02) || 0.001,
+      0.16,
+      tint,
+      stripe,
+      about(1.7, 0.08),
+    );
+  });
 }

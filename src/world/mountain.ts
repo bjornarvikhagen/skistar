@@ -1,6 +1,7 @@
 import type { Vector3 } from 'three';
 import { clamp, lerp, smooth } from '../math';
 import { makeNoise, rng } from './noise';
+import { PARTY, terrace } from './party/plan';
 import {
   AREAS,
   type AreaDef,
@@ -449,13 +450,18 @@ export class Mountain implements Slope {
   /** The hillside before anything was built on it. */
   private slope(x: number, s: number) {
     this.survey(x, s);
-    const { away: e } = this;
+    let e = this.away;
     let y = this.level;
     const flat = smooth(24, 70, s) * (1 - smooth(LENGTH - 70, LENGTH - 15, s));
     y += 0.16 * this.n2(x / 13, s / 17) * flat;
     const d = x - this.middle(x, s);
     y += 0.0016 * Math.min(d * d, 400) * flat;
     y += this.park.pipe(x, s);
+    if (Math.abs(s - PARTY.s) < 36 && Math.abs(x - PARTY.x) < 36) {
+      const level = terrace(x, s);
+      y = lerp(y, this.base.at(PARTY.s), level);
+      e *= 1 - level;
+    }
     if (e <= 0) {
       return y;
     }

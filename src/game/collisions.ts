@@ -1,3 +1,4 @@
+import type * as THREE from 'three';
 import type { Skier } from '../skier/skier';
 import type { World } from './world';
 
@@ -16,6 +17,13 @@ export interface Near {
   gap: number;
 }
 
+function hitHouse({ lodge }: World, pos: THREE.Vector3) {
+  if (pos.distanceTo(lodge.doorway) < STAIRS_REACH) {
+    return 'Took the stairs';
+  }
+  return pos.distanceTo(lodge.group.position) < lodge.radius ? 'Hugged the lodge' : 'Knocked on the door';
+}
+
 /** Lets a skier run into trees, rocks and houses. Returns what they are near but didn't hit. */
 export function collide(world: World, skier: Skier): Near[] {
   const near: Near[] = [];
@@ -28,13 +36,11 @@ export function collide(world: World, skier: Skier): Near[] {
     return near;
   }
   const free = pos.clone();
-  if (world.keepOut(free, 0.35)) {
+  const party = world.stage.keepOut(free, 0.35);
+  if (party || world.keepOut(free, 0.35)) {
     const wall = pos.clone().multiplyScalar(2).sub(free); // as far inside as they have to go out
     pos.copy(free);
-    const { lodge } = world;
-    const onStairs = pos.distanceTo(lodge.doorway) < STAIRS_REACH;
-    const isLodge = pos.distanceTo(lodge.group.position) < lodge.radius;
-    skier.crash(onStairs ? 'Took the stairs' : isLodge ? 'Hugged the lodge' : 'Knocked on the door', wall);
+    skier.crash(party ? 'Crashed the party' : hitHouse(world, pos), wall);
     return near;
   }
   const check = (thing: Near['thing'], radius: number, why: string) => {

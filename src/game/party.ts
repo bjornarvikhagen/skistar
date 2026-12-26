@@ -4,17 +4,18 @@ import { BeatCounter } from '../people/beat';
 import { lineFor } from '../people/lines';
 import { type Activity, Person, type PersonModels } from '../people/person';
 import { rng } from '../world/noise';
-import { PARTY, STAGE, type Stage } from '../world/party/stage';
+import { gallery } from '../world/party/gallery';
+import { across, back, PARTY } from '../world/party/plan';
+import { STAGE, type Stage } from '../world/party/stage';
 
-const DANCERS = 20;
+const DANCERS = 44;
 /** metres between two of them */
-const ROOM = 0.95;
+const ROOM = 0.91;
 /** metres from the camera within which this many are drawn in full; more would be slow */
 const IN_FULL = 5;
 /** metres from which nobody bothers to move */
 const FAR = 170;
-/** metres from the dance floor where you can join in, and from a person to talk */
-const FLOOR_REACH = 9;
+/** metres from a person to talk */
 const TALK_REACH = 1.7;
 
 /** Everyone at the afterski on the summit. */
@@ -29,6 +30,9 @@ export class Party {
     private stage: Stage,
     models: PersonModels,
   ) {
+    const balconies = gallery();
+    balconies.applyMatrix4(stage.origin);
+    this.group.add(balconies);
     const random = rng(1206);
     const invite = (look: number, activity: Activity, at: THREE.Vector3, yaw: number, options = {}) => {
       const person = new Person(models, look, options);
@@ -46,8 +50,8 @@ export class Party {
       { look: 7, x: -0.72, name: 'Vinter', hair: '#2a1c14' },
     ];
     for (const { look, x, name, hair } of DUO) {
-      const at = stage.place(x, 0.3, STAGE);
-      const person = invite(look, 'decks', at, PARTY.turn, { gear: dark, indoors: true, hair, name });
+      const at = stage.place(x, 0.12, STAGE);
+      const person = invite(look, 'decks', at, -PARTY.turn, { gear: dark, indoors: true, hair, name });
       const { eyes, face } = models.heads[look].shapes;
       person.model.addToHead('sunglasses', makeSunglasses(eyes, face));
       if (x > 0) {
@@ -58,7 +62,11 @@ export class Party {
     const places: [number, number][] = [];
     while (places.length < DANCERS) {
       const x = (random() * 2 - 1) * 5.4;
-      const z = -2.9 - random() * 7.4;
+      const z = -2.65 - random() * 9;
+      // A narrow aisle through the crowd all the way to the decks.
+      if (Math.abs(x) < 0.94) {
+        continue;
+      }
       if (places.every(([px, pz]) => Math.hypot(px - x, pz - z) > ROOM)) {
         places.push([x, z]);
       }
@@ -83,7 +91,9 @@ export class Party {
     ];
     OTHERS.forEach(([x, z, turn, activity], i) => {
       // `turn` is measured from facing the stage, to the right
-      invite(i * 2 + 2, activity, stage.place(x, z), turn, { gear: { head: 3 + (i % 3), pack: 3 } });
+      invite(i * 2 + 2, activity, stage.place(x, z), turn + Math.PI - PARTY.turn, {
+        gear: { head: 3 + (i % 3), pack: 3 },
+      });
     });
   }
 
@@ -96,7 +106,9 @@ export class Party {
     return lineFor(person, 'party');
   }
   isOnFloor(at: THREE.Vector3) {
-    return this.stage.floor.distanceTo(at) < FLOOR_REACH;
+    const x = across(at.x, -at.z);
+    const z = back(at.x, -at.z);
+    return x > -13.6 && x < 11.5 && z > -14 && z < 1.6;
   }
   /** How far it is to the music. */
   distance(at: THREE.Vector3) {

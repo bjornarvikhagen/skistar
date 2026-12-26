@@ -163,51 +163,51 @@ export class Things {
     rings.computeVertexNormals();
     parts.add('fur', rings, { tint: pickFrom(['#fffaf0', '#efe2cb', '#e6d2b4']), ...placing });
   }
+}
 
-  /** A pair of skis standing up, tips on top, leaning by `lean` to the side and `back` towards the wall. */
-  skis(
-    parts: Parts,
-    at: THREE.Vector3,
-    lean: number,
-    back: number,
-    tint: string,
-    stripe: string,
-    length = 1.72,
-  ) {
-    for (const side of [-1, 1]) {
-      const [across, along] = [2, 24];
-      const ski = new THREE.PlaneGeometry(1, 1, across, along);
-      const { position } = ski.attributes;
-      const shades = new Float32Array(position.count * 3);
-      const [a, b] = [new THREE.Color(tint), new THREE.Color(stripe)];
-      for (let i = 0; i < position.count; i++) {
-        const t = position.getY(i) + 0.5;
-        const waist = 0.044 + 0.014 * (2 * t - 1) ** 2;
-        const tip = Math.sqrt(Math.max(0, Math.min(1, (1 - t) / 0.07)));
-        const curl = Math.max(0, t - 0.86) ** 2 * 6;
-        position.setXYZ(i, position.getX(i) * 2 * waist * tip, t * length, curl + 0.012);
-        const isStripe = (t > 0.62 && t < 0.7) || (t > 0.18 && t < 0.24) || t > 0.93;
-        (isStripe ? b : a).toArray(shades, i * 3);
-      }
-      ski.setAttribute('color', new THREE.BufferAttribute(shades, 3));
-      ski.computeVertexNormals();
-      const placing: Placing = { at: [at.x, at.y, at.z], turn: [back, Math.PI, lean] };
-      const dx = side * 0.056;
-      parts.add('paint', ski.clone().translate(dx, lean && !back ? -length / 2 : 0, 0), placing);
-      parts.add('cloth', ski.translate(dx, lean && !back ? -length / 2 : 0, -0.016), {
+/** A pair of skis standing up, tips on top, leaning by `lean` to the side and `back` towards the wall. */
+export function skis(
+  parts: Parts,
+  at: THREE.Vector3,
+  lean: number,
+  back: number,
+  tint: string,
+  stripe: string,
+  length = 1.72,
+) {
+  for (const side of [-1, 1]) {
+    const [across, along] = [2, 24];
+    const ski = new THREE.PlaneGeometry(1, 1, across, along);
+    const { position } = ski.attributes;
+    const shades = new Float32Array(position.count * 3);
+    const [a, b] = [new THREE.Color(tint), new THREE.Color(stripe)];
+    for (let i = 0; i < position.count; i++) {
+      const t = position.getY(i) + 0.5;
+      const waist = 0.044 + 0.014 * (2 * t - 1) ** 2;
+      const tip = Math.sqrt(Math.max(0, Math.min(1, (1 - t) / 0.07)));
+      const curl = Math.max(0, t - 0.86) ** 2 * 6;
+      position.setXYZ(i, position.getX(i) * 2 * waist * tip, t * length, curl + 0.012);
+      const isStripe = (t > 0.62 && t < 0.7) || (t > 0.18 && t < 0.24) || t > 0.93;
+      (isStripe ? b : a).toArray(shades, i * 3);
+    }
+    ski.setAttribute('color', new THREE.BufferAttribute(shades, 3));
+    ski.computeVertexNormals();
+    const placing: Placing = { at: [at.x, at.y, at.z], turn: [back, Math.PI, lean] };
+    const dx = side * 0.056;
+    parts.add('paint', ski.clone().translate(dx, lean && !back ? -length / 2 : 0, 0), placing);
+    parts.add('cloth', ski.translate(dx, lean && !back ? -length / 2 : 0, -0.016), {
+      ...placing,
+      tint: '#554b46',
+    });
+    const y = length * 0.44 - (lean && !back ? length / 2 : 0);
+    for (const [dy, h] of [
+      [0, 0.11],
+      [0.3, 0.09],
+    ]) {
+      parts.add('paint', timber('beam', 0.06, h, 0.055, 0.015).translate(dx, y + dy, 0.045), {
         ...placing,
-        tint: '#554b46',
+        tint: '#24262a',
       });
-      const y = length * 0.44 - (lean && !back ? length / 2 : 0);
-      for (const [dy, h] of [
-        [0, 0.11],
-        [0.3, 0.09],
-      ]) {
-        parts.add('paint', timber('beam', 0.06, h, 0.055, 0.015).translate(dx, y + dy, 0.045), {
-          ...placing,
-          tint: '#24262a',
-        });
-      }
     }
   }
 }

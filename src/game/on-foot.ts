@@ -57,10 +57,10 @@ export class OnFoot {
     this.walker.model.changing = null;
   }
 
-  start(at: THREE.Vector3, yaw: number) {
+  start(at: THREE.Vector3, yaw: number, pitch?: number) {
     this.stop();
     this.walker.place(at, yaw);
-    this.camera.start(this.eyes, yaw);
+    this.camera.start(this.eyes, yaw, pitch);
   }
 
   private get eyes() {

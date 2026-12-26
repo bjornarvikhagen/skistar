@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { box, leave, type Point, type Solid, sightPast } from '../solids.ts';
 
 /*
  * The lodge on paper, in its own directions: x to the right and z towards the back when you come in through the door,
@@ -65,29 +66,6 @@ export const PORCH_BENCH = { x: 4.1, z: -6.75, half: 0.9 };
 export const WOODPILE = { x0: -6.6, x1: -2.9, z: -6.62, height: 1.25 };
 export const SKI_RACK = { x0: 6.4, x1: 8.7, z: -6.55 };
 export const SIGN = { x: -2.55, z: -8.35, turn: Math.PI - 0.25, scale: 0.72 };
-
-export interface Point {
-  x: number;
-  y: number;
-  z: number;
-}
-/** Something you can't walk through: an upright box. */
-export interface Solid {
-  x0: number;
-  x1: number;
-  z0: number;
-  z1: number;
-  y0: number;
-  y1: number;
-}
-export const box = (x: number, z: number, halfX: number, halfZ: number, y0: number, y1: number): Solid => ({
-  x0: x - halfX,
-  x1: x + halfX,
-  z0: z - halfZ,
-  z1: z + halfZ,
-  y0,
-  y1,
-});
 
 function makeWalls(): Solid[] {
   const { x, z, wall, eaves } = ROOM_SHAPE;
@@ -159,9 +137,6 @@ const HOUSE = [
   { x0: -9.5, x1: 9.5, z0: PORCH_EDGE - 0.12, z1: ROOM_SHAPE.z + ROOM_SHAPE.wall },
   { x0: -2, x1: 2, z0: PORCH_EDGE - STEPS.deep * STEPS.count, z1: 0 },
 ].map((box) => ({ ...box, y0: -50, y1: 50 }));
-/** How tall a walker is, and how high they step without noticing. */
-const WALKER = { height: 1.8, step: 0.25 };
-
 export function isInside({ x, y, z }: THREE.Vector3) {
   return Math.abs(x) < ROOM_SHAPE.x && Math.abs(z) < ROOM_SHAPE.z && y > -0.3 && y < roofAt(x);
 }
@@ -201,39 +176,6 @@ export function keepOut(p: THREE.Vector3, radius: number) {
   return leave(HOUSE, p, radius);
 }
 
-/** Moves `p` out of all of these. Returns false if it was outside already. */
-export function leave(solids: Solid[], p: Point, radius: number) {
-  for (let round = 0; round < 6; round++) {
-    let moved = false;
-    for (const { x0, x1, z0, z1, y0, y1 } of solids) {
-      if (p.y + WALKER.step >= y1 || p.y + WALKER.height <= y0) {
-        continue;
-      }
-      const dx = p.x - Math.max(x0, Math.min(x1, p.x));
-      const dz = p.z - Math.max(z0, Math.min(z1, p.z));
-      const away = Math.hypot(dx, dz);
-      if (away >= radius - 1e-6) {
-        continue;
-      }
-      moved = true;
-      if (away > 1e-6) {
-        p.x += (dx / away) * (radius - away);
-        p.z += (dz / away) * (radius - away);
-        continue;
-      }
-      // the middle is inside: leave by the nearest side
-      const out = [p.x - x0, x1 - p.x, p.z - z0, z1 - p.z];
-      const side = out.indexOf(Math.min(...out));
-      p.x += [-(out[0] + radius), out[1] + radius, 0, 0][side];
-      p.z += [0, 0, -(out[2] + radius), out[3] + radius][side];
-    }
-    if (!moved) {
-      return round > 0;
-    }
-  }
-  return true;
-}
-
 /** A gabled roof along z: half the width it rests on, its height there, how steep it is, and how far it reaches. */
 export interface Shell {
   x: number;
@@ -256,30 +198,9 @@ export const sightLine = (from: Point, to: Point) => sightThrough(LODGE_WALLS, f
 
 /** How much of the way from one point to another is free of walls and roof, 0 to 1. */
 export function sightThrough({ shell, solids }: Walls, from: Point, to: Point, space = 0.22): number {
-  let free = 1;
+  let free = sightPast(solids, from, to, space);
   const a = [from.x, from.y, from.z];
   const d = [to.x - a[0], to.y - a[1], to.z - a[2]];
-  for (const { x0, x1, z0, z1, y0, y1 } of solids) {
-    const low = [x0 - space, y0 - space, z0 - space];
-    const high = [x1 + space, y1 + space, z1 + space];
-    let enter = 0;
-    let leave = free;
-    for (let i = 0; i < 3; i++) {
-      if (Math.abs(d[i]) < 1e-9) {
-        if (a[i] < low[i] || a[i] > high[i]) {
-          leave = -1;
-        }
-        continue;
-      }
-      const [t0, t1] = [(low[i] - a[i]) / d[i], (high[i] - a[i]) / d[i]];
-      enter = Math.max(enter, Math.min(t0, t1));
-      leave = Math.min(leave, Math.max(t0, t1));
-    }
-    // someone who leans on the wall may still look away from it
-    if (enter <= leave && enter > 0) {
-      free = enter;
-    }
-  }
   // each half of the roof is a plane; only the part above the lodge counts
   for (const side of [-1, 1]) {
     const above = (p: number[]) => p[1] - (shell.eaves + (shell.x - side * p[0]) * shell.pitch) + space;

@@ -1,6 +1,7 @@
 import { clamp, lerp, smooth } from '../../math';
-import { box, leave, type Point, type Shell, type Solid, sightThrough, type Walls } from '../lodge/plan';
+import { type Shell, sightThrough, type Walls } from '../lodge/plan';
 import { LENGTH } from '../pistes';
+import { box, leave, type Point, type Solid } from '../solids';
 
 /*
  * The cabins on paper. Each has its own directions, like the lodge: the door is in the front, at -z, and x is to the

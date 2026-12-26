@@ -8,8 +8,9 @@ they queue for the lift, and somebody always shares your chair. The cabins in th
 village and beside the runs are open too: a bakery, a ski workshop, places to sleep, and a stove in every one.
 
 The day goes by while you play: noon, golden hour, dusk, and a night with floodlights, a headlamp and northern lights.
-Now and then it snows. On the summit a DJ plays to a dance floor with a view, beside Sunny Side is a terrain park with
-rails and boxes, and in the woods live reindeer. After fresh snow, keep an ear open: slopes can come loose.
+At the top of the lift, look for the big white sail over the afterski. Walk between the ski racks to join the
+dance floor under the balcony, or glide past the terrace to the runs. The terrain park beside Sunny Side has rails
+and boxes, and reindeer live in the woods. After fresh snow, keep an ear open for avalanches.
 
     npm install
     npm run dev
