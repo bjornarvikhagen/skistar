@@ -18,8 +18,24 @@ export function terrace(x: number, s: number) {
 export const BALCONY = 4.65;
 export const DECK = 0.95;
 export const WINGS = [
-  { left: -21, right: -13.6, front: -10.8 },
-  { left: 11.5, right: 15, front: -9.5 },
+  {
+    left: -21,
+    right: -13.6,
+    front: -10.8,
+    parasols: [
+      [-18, -3.8],
+      [-18, -8],
+    ],
+  },
+  {
+    left: 11.5,
+    right: 15,
+    front: -9.5,
+    parasols: [
+      [13.3, -3.5],
+      [13.3, -7.4],
+    ],
+  },
 ];
 
 export const ENTRANCE = [

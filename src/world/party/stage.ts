@@ -40,7 +40,7 @@ const COLOURS = ['#ff5a36', '#ffb52e', '#ff4f9a', '#4c7dff', '#28d0c0'];
 export class Stage {
   /** the middle of the dance floor */
   readonly floor: THREE.Vector3;
-  readonly origin = new THREE.Matrix4();
+  private readonly origin = new THREE.Matrix4();
   private inverse = new THREE.Matrix4();
   private local = new THREE.Vector3();
   private eye = new THREE.Vector3();
@@ -99,10 +99,11 @@ export class Stage {
       this.block(cx, cz, 0.6);
     });
     parts.origin.multiply(new THREE.Matrix4().makeTranslation(0, DECK, 0));
-    addParasol(parts, 13.3, -3.5, '#ba3822');
-    addParasol(parts, 13.3, -7.4, '#ba3822');
-    addParasol(parts, -18, -3.8, '#ba3822');
-    addParasol(parts, -18, -8, '#ba3822');
+    for (const wing of WINGS) {
+      for (const [px, pz] of wing.parasols) {
+        addParasol(parts, px, pz, '#ba3822');
+      }
+    }
     parts.origin.copy(this.origin);
     site.group.add(parts.build(materials, ['glow', 'rooms']));
     this.addLettering();

@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { makeHeadphones, makeSunglasses } from '../people/accessories';
 import { BeatCounter } from '../people/beat';
 import { lineFor } from '../people/lines';
-import { type Activity, Person, type PersonModels } from '../people/person';
+import { type Activity, Person, type PersonModels, type PersonOptions } from '../people/person';
+import { GEAR } from '../skier/gear';
 import { rng } from '../world/noise';
 import { gallery } from '../world/party/gallery';
 import { across, back, PARTY } from '../world/party/plan';
@@ -23,23 +24,28 @@ export class Party {
   readonly group = new THREE.Group();
   /** counts the beats of the song that plays here */
   readonly beats = new BeatCounter();
-  private people: { person: Person; away: number; yaw: number }[] = [];
+  /** Everybody shares the same rig. Only guests at ground level can talk or block the player. */
+  private people: { person: Person; away: number }[] = [];
+  private floorGuests: Person[] = [];
   private speaking?: { person: Person; left: number };
 
   constructor(
     private stage: Stage,
     models: PersonModels,
   ) {
-    const balconies = gallery();
-    balconies.applyMatrix4(stage.origin);
-    this.group.add(balconies);
     const random = rng(1206);
-    const invite = (look: number, activity: Activity, at: THREE.Vector3, yaw: number, options = {}) => {
+    const invite = (
+      look: number,
+      activity: Activity,
+      at: THREE.Vector3,
+      yaw: number,
+      options: PersonOptions = {},
+    ) => {
       const person = new Person(models, look, options);
       person.activity = activity;
       person.place(at, yaw);
       this.group.add(person.model.root);
-      this.people.push({ person, away: 0, yaw });
+      this.people.push({ person, away: 0 });
       return person;
     };
 
@@ -71,15 +77,22 @@ export class Party {
         places.push([x, z]);
       }
     }
+    const dancer = (i: number, at: THREE.Vector3, yaw: number) => {
+      const gear = {
+        head: 3 + Math.floor(random() * 3),
+        pack: 3,
+        jacket: Math.floor(random() * GEAR.jacket.length),
+        pants: Math.floor(random() * GEAR.pants.length),
+      };
+      const person = invite(i * 3 + 1, 'dance', at, yaw, { gear, shades: random() < 0.35 });
+      person.model.danceStyle = Math.floor(random() * 3);
+    };
     places.forEach(([x, z], i) => {
       const at = stage.place(x, z);
       const toStage = Math.atan2(stage.place(0, 0).x - at.x, at.z - stage.place(0, 0).z);
       // now and then somebody dances with a friend instead of facing the music
       const turned = random() < 0.2 ? (random() - 0.5) * 3 : (random() - 0.5) * 0.7;
-      const head = 3 + Math.floor(random() * 3);
-      const gear = { head, pack: 3, jacket: Math.floor(random() * 8), pants: Math.floor(random() * 6) };
-      const person = invite(i * 3 + 1, 'dance', at, toStage + turned, { gear, shades: random() < 0.35 });
-      person.model.danceStyle = Math.floor(random() * 3);
+      dancer(i, at, toStage + turned);
     });
     const OTHERS: [number, number, number, Activity][] = [
       [-6.4, -4.5, 0.6, 'mug'],
@@ -95,11 +108,15 @@ export class Party {
         gear: { head: 3 + (i % 3), pack: 3 },
       });
     });
+    this.floorGuests = this.people.map(({ person }) => person);
+    gallery().forEach(({ x, z, height, yaw }, i) => {
+      dancer(i + DANCERS, stage.place(x, z, height), yaw);
+    });
   }
 
   /** The people by the bar and on the floor, for someone on foot next to them. */
   near(at: THREE.Vector3) {
-    return this.people.find(({ person }) => person.model.root.position.distanceTo(at) < TALK_REACH)?.person;
+    return this.floorGuests.find((person) => person.model.root.position.distanceTo(at) < TALK_REACH);
   }
   talk(person: Person) {
     this.speaking = { person, left: 3.4 };
@@ -120,7 +137,7 @@ export class Party {
     if (this.distance(p) > 30) {
       return;
     }
-    for (const { person } of this.people) {
+    for (const person of this.floorGuests) {
       const { x, z } = person.model.root.position;
       const [dx, dz] = [p.x - x, p.z - z];
       const away = Math.hypot(dx, dz);
@@ -136,7 +153,7 @@ export class Party {
     if (Math.hypot(this.stage.floor.x - x, this.stage.floor.z - z) > 24) {
       return;
     }
-    for (const { person } of this.people) {
+    for (const person of this.floorGuests) {
       const at = person.model.root.position;
       visit(at.x, at.z, 0.3, at.y + 1.8);
     }
