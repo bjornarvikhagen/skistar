@@ -1,7 +1,7 @@
 import type { Activity, Person } from './person';
 
 /** Where people talk. Nothing here names a real person, place or brand. */
-export type Where = 'lodge' | 'plaza' | 'summit' | 'lift';
+export type Where = 'lodge' | 'plaza' | 'summit' | 'lift' | 'queue';
 
 export const LINES: Record<Where, string[]> = {
   lodge: [
@@ -52,6 +52,16 @@ export const LINES: Record<Where, string[]> = {
     'The ride up is half the fun. The other half is the ride down.',
     'I plan all my best turns up here.',
   ],
+  queue: [
+    'Are you riding alone? Not any more.',
+    'You go ahead. No, you. No, you.',
+    'I always pick the chair with the best view. They all have it.',
+    'Mind my skis. They are the only ones I have today.',
+    'This is the fastest queue on the mountain. Also the only one.',
+    'Did you take the left run? How were the bumps?',
+    'Ready when the chair is. Knees soft, big smile.',
+    'My record is nine rides in one day. My legs still talk about it.',
+  ],
 };
 
 /** What suits only one thing to be doing. It is said now and then between the others. */
@@ -87,6 +97,7 @@ const PLACE: Record<Activity, Where> = {
   mug: 'lodge',
   serve: 'lodge',
   chair: 'lift',
+  ski: 'summit',
 };
 
 /** How many lines have been said in each place, so that everything is heard before anything is repeated. */
@@ -98,6 +109,8 @@ function next(key: string, lines: string[]) {
   return lines[(n * 7) % lines.length];
 }
 
+export const nameOf = ({ look }: Person) => NAMES[look % NAMES.length];
+
 /** Who this is, and what they say now. Pass `where` for places that `activity` can't tell, such as the summit. */
 export function lineFor(person: Person, where: Where = PLACE[person.activity]) {
   const own = DOING[person.activity];
@@ -105,5 +118,5 @@ export function lineFor(person: Person, where: Where = PLACE[person.activity]) {
   said[turn] = (said[turn] ?? 0) + 1;
   // every other time it is about what they are doing
   const line = own && said[turn] % 2 === 1 ? next(person.activity, own) : next(where, LINES[where]);
-  return { name: NAMES[person.look % NAMES.length], line };
+  return { name: nameOf(person), line };
 }

@@ -131,6 +131,8 @@ export class SkierModel {
   private strap = strapMaterial(this.closeness);
   /** everyone moves to their own time */
   private time = Math.random() * 10;
+  /** where they are in pushing off or climbing, in radians; it goes faster uphill, but never jumps */
+  private rhythm = 0;
   private topSheet = skiMaterial();
 
   private rig = new Rig(this.root);
@@ -425,6 +427,15 @@ export class SkierModel {
   set habits(seed: number) {
     this.onFoot.seed = seed;
     this.time = seed * 3.7;
+    this.rhythm = seed;
+  }
+  /** How many steps have been taken, for the sound. */
+  get footfalls() {
+    return this.onFoot.footfalls;
+  }
+  /** How many times they would have pushed off by now, in the rhythm of `pose.push` and `pose.climb`. */
+  get pushes() {
+    return Math.floor(this.rhythm / Math.PI);
   }
   /** Where a foot stands, in the world. 0 is left. */
   sole(i: number) {
@@ -434,6 +445,7 @@ export class SkierModel {
   /** Turns the pose into bone rotations. Call once a frame, after changing it and moving the root. */
   update(dt: number) {
     this.time += dt;
+    this.rhythm += dt * lerp(4.2, 7, this.pose.climb);
     this.blowHair(dt);
     this.gogglesLifted = this.crowd
       ? Number(this.gogglesUp)
@@ -536,16 +548,16 @@ export class SkierModel {
 
   /** Edges tip with the lean, and the inside ski slides ahead. */
   private poseSkis() {
-    const { pose, time, onFoot } = this;
+    const { pose, rhythm, onFoot } = this;
     const { lean, grab, push, climb } = pose;
     const gap = lerp(lerp(0.135, 0.2, clamp(pose.crouch, 0, 1)), 0.3, climb);
     const lead = clamp(lean * 0.16, -0.12, 0.12);
     const tips = pose.air * (0.1 - pose.land * 0.22 - pose.ball * 0.15) + grab * (0.3 - pose.tail * 0.85);
     SIDES.forEach(({ out }, i) => {
       const inside = Math.max(0, lean * out);
-      const swing = Math.sin(time * lerp(4.2, 7, climb) + i * Math.PI);
+      const swing = Math.sin(rhythm + i * Math.PI);
       const stride = swing * lerp(0.1 * push, 0.17, climb);
-      const lift = Math.max(0, Math.cos(time * 7 + i * Math.PI)) * 0.09 * climb;
+      const lift = Math.max(0, Math.cos(rhythm + i * Math.PI)) * 0.09 * climb;
       this.feet[i].set(out * gap, inside * 0.1 + grab * (i ? 0.1 : 0.2) + lift, -lead * out + stride);
       const crossed = grab * out * (0.32 - pose.mute * 0.1) + pose.wobble * out * 0.12;
       this.skis[i].position.copy(this.feet[i]);
@@ -682,7 +694,7 @@ export class SkierModel {
       vec(x, y, z).applyQuaternion(chest.turn).add(chest.at);
     const free = clamp(pose.air - pose.grab, 0, 1);
 
-    const planting = pose.push * Math.sin(time * 4.2);
+    const planting = pose.push * Math.sin(this.rhythm);
     const hand = vec(
       out * lerp(0.36, 0.42, crouch),
       hips.y + lerp(0.12, 0.2, crouch),

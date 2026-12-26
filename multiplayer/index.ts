@@ -1,10 +1,10 @@
 import type * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { bump } from '../src/game/bumps';
 import type { Game } from '../src/game/game';
 import type { Loadout } from '../src/skier/gear';
 import type { Skier } from '../src/skier/skier';
 import { drawMap } from '../src/ui/piste-map';
-import { bump } from './bumps';
 import { Connection } from './connection';
 import { Lobby } from './lobby';
 import { type Frame, type Player, STEP_MS, VILLAGE } from './protocol';

@@ -3,7 +3,8 @@
 A sunny 3D downhill skiing game about style and flow. Runs in the browser.
 
 One mountain with three runs side by side, a chairlift up the middle and a lodge in the village. Ski down, change to
-another run on the way, take the lift back up for the view, or take your skis off and go for a walk.
+another run on the way, take the lift back up for the view, or take your skis off and go for a walk. Others ski here too:
+they queue for the lift, and somebody always shares your chair.
 
     npm install
     npm run dev
@@ -41,7 +42,7 @@ When you stop, buttons at the bottom of the screen show what you can do there:
 
 | Key | |
 | --- | --- |
-| F | skis off, skis on, right where you stand, anywhere on the mountain |
+| F | skis off, skis on, right where you stand, anywhere on the mountain. On the lift: jump off |
 | W, A, S, D or arrows | run, or walk with Shift |
 | W, A, S, D or arrows | on the lift: look around |
 | E | ride the lift, talk to someone, use the map or the gear rack in the lodge. On the lift: see it with your own eyes |
@@ -58,17 +59,18 @@ screens and runs every frame.
 
 | Folder | What is in it |
 | --- | --- |
-| `src/game` | the game itself, on skis (`game.ts`), on foot (`on-foot.ts`) and on the lift (`on-lift.ts`), scoring (`run.ts`), the people you meet (`crowd.ts`), cameras, controls, drawing (`view.ts`, `post.ts`) |
+| `src/game` | the game itself, on skis (`game.ts`), on foot (`on-foot.ts`) and on the lift (`on-lift.ts`), scoring (`run.ts`), the people you meet (`crowd.ts`) and those who ski (`locals.ts`), cameras, controls, drawing (`view.ts`, `post.ts`) |
 | `src/skier` | ski physics (`skier.ts`), falls (`fall.ts`, `ragdoll.ts`), skeleton and poses (`model.ts`, `rig.ts`), skin, hair and cloth (`materials.ts`), gear |
 | `src/people` | walking, and everyone who isn't skiing: how they look, what they do and what they say |
 | `src/world` | the mountain (`pistes.ts` has the numbers, `mountain.ts` the shape), snow, sky, peaks, spray and trails, with `forest/`, `props/` and `lodge/` |
-| `src/audio` | music, beat finding, sound effects |
+| `src/audio` | music and beat finding, and the sounds: how each one is made (`samples.ts`) and mixed (`mixer.ts`). `src/game/foley.ts` decides when they play |
 | `src/ui` | `html.ts` has the pages, `ui.ts` makes them work, `style.css` |
 | `tools` | scripts that built `public/assets` (Python 3 with `tools/requirements.txt`, Blender, ffmpeg) |
 
 ### Staying fast
 
-- `pace.ts` learns how often the screen refreshes. `resolution.ts` then picks the sharpest picture that keeps up with it.
+- `pace.ts` learns how often the screen refreshes. `resolution.ts` then picks the sharpest picture that keeps up with it,
+  and settles on an even 60 frames a second when a faster screen is out of reach.
 - `World.show` runs every frame: it leaves out rocks and mountains that are out of sight and simplifies what is far away.
 - Many of the same thing (chairs, rocks, trees) belong in one `InstancedMesh`.
 
@@ -77,6 +79,7 @@ screens and runs every frame.
 - **A run**: add an entry to `PISTES` in `src/world/pistes.ts`. Snow, trees, menu, maps and medals follow from it. Trails between
   runs are in `LINKS`.
 - **Someone in the lodge or the village**: the lists at the top of `src/game/crowd.ts`. What they say is in `src/people/lines.ts`.
+- **More or fewer skiers**: the numbers at the top of `src/game/locals.ts`.
 - **Gear**: add an entry to `GEAR` in `src/skier/gear.ts`. New ones go last, because saved gear is stored by position.
 - **Something on the mountain**: write a builder in `src/world/props` that takes the `Site`, and call it in `props.ts`.
 - **A trick**: `src/skier/skier.ts` detects it, `src/game/run.ts` names it and gives points.

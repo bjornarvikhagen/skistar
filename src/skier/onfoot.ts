@@ -109,6 +109,8 @@ export class OnFoot {
   /** 0 to 1 through two steps: the left foot lands at 0, the right one at 0.5 */
   private phase = 0;
   private stepping = false;
+  /** how many times a foot has come down, for the sound */
+  footfalls = 0;
   private speed = 0;
   private velocity = new THREE.Vector3();
   private last = new THREE.Vector3(0, Number.NaN, 0);
@@ -253,6 +255,7 @@ export class OnFoot {
       } else if (foot.swinging && p < down) {
         foot.swinging = false;
         foot.lift = 0;
+        this.footfalls++;
         this.tiltFoot(foot);
       }
       if (foot.swinging) {

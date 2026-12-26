@@ -20,6 +20,9 @@ Press Ctrl+C in the hosting terminal to stop the server.
    from pause. Only players with the panel open will move.
 5. **Leave room** returns you to solo play. If a connection drops, the game tries to rejoin automatically.
 
+The others who ski on the mountain, and sit beside you on the lift, are only there when you play alone: they would be
+in different places for everyone.
+
 ## Crashing into each other
 
 Players are solid, on skis and on foot. Meet at more than about 9 km/h and both fall; slower is a shove. Nobody can be

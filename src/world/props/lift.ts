@@ -132,6 +132,16 @@ export class Lift {
     return out;
   }
 
+  /** How fast a chair goes, and which way, in metres per second. */
+  speed(chair: number, out: THREE.Vector3) {
+    const { path } = this;
+    const i = Math.floor(this.timeOf(chair) / TICK) * 4;
+    const j = (i + 4) % path.length;
+    return out
+      .set(path[j] - path[i], path[j + 1] - path[i + 1], path[j + 2] - path[i + 2])
+      .divideScalar(TICK);
+  }
+
   /** The chair that comes to the boarding place next. */
   nextChair() {
     let next = 0;

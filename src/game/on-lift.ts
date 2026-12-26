@@ -8,9 +8,11 @@ import { type Look, OrbitCamera } from './cameras';
 /** from the seat down to the skis */
 export const SEAT_TO_SKIS = 0.5;
 /** seconds to shuffle into place, at least */
-const SHUFFLE = 1.4;
-/** the way off at the top: half a circle, this many metres to the side, in this many seconds */
-const TURN = { radius: 5, seconds: 3.4 };
+export const SHUFFLE = 1.4;
+/** The way off at the top is half a circle: how wide, in metres, for each seat, so that nobody gets in the way. */
+const TURN = [3.6, 5, 6.6, 8.2];
+/** seconds for every metre of that */
+const TURN_TIME = 0.68;
 
 /** from the skis to the eyes when sitting; a little forward, clear of the backrest */
 const EYES = new THREE.Vector3(0, 1.32, -0.12);
@@ -23,6 +25,25 @@ export function onChair(place: ChairPlace, seat: number, at: THREE.Vector3, turn
   at.set(SEATS[seat], -SEAT_BELOW - SEAT_TO_SKIS, -0.05)
     .applyQuaternion(turn)
     .add(place.at);
+}
+
+/** Where someone stands to be picked up by a seat. */
+export function waitFor(lift: Lift, seat: number, ground: Ground, out: THREE.Vector3) {
+  const { x, z } = lift.boarding;
+  return out.set(x - SEATS[seat], ground(x - SEATS[seat], -z), z);
+}
+
+/**
+ * Up out of the seat at the top, and round to face the valley. Moves `pos`, and returns the direction and how far
+ * they have come, 0 to 1.
+ */
+export function getOff(from: THREE.Vector3, seat: number, time: number, ground: Ground, pos: THREE.Vector3) {
+  const radius = TURN[seat];
+  const done = Math.min(1, time / (radius * TURN_TIME));
+  const angle = done * Math.PI;
+  pos.set(from.x + radius * (1 - Math.cos(angle)), 0, from.z + radius * Math.sin(angle));
+  pos.y = lerp(from.y, ground(pos.x, -pos.z), smooth(0, 0.12, done));
+  return { yaw: Math.PI - angle, done };
 }
 
 /** A ride on the chairlift, from standing in line to gliding off at the top. */
@@ -67,6 +88,15 @@ export class OnLift {
     return this.lift.untilLeaving(this.chair);
   }
 
+  /** High enough above the snow, and clear of the stations, to let go of the chair. */
+  get canJump() {
+    return this.phase === 'riding' && this.pos.y - this.ground(this.pos.x, -this.pos.z) > 1.2;
+  }
+  /** How fast the chair goes right now, and which way. */
+  speed(out: THREE.Vector3) {
+    return this.lift.speed(this.chair, out);
+  }
+
   /** Goes straight to the last seconds before the top. */
   skip() {
     this.lift.skip(Math.max(0, this.left - 5));
@@ -80,13 +110,8 @@ export class OnLift {
     this.time += dt;
     let sit = 1;
     if (this.phase === 'waiting') {
-      const { boarding } = this.lift;
       const there = smooth(0, SHUFFLE, this.time);
-      pos.set(
-        lerp(this.from.x, boarding.x - SEATS[this.seat], there),
-        0,
-        lerp(this.from.z, boarding.z, there),
-      );
+      waitFor(this.lift, this.seat, this.ground, pos).lerp(this.from, 1 - there);
       pos.y = this.ground(pos.x, -pos.z);
       this.yaw = lerp(this.fromYaw, this.fromYaw > 0 ? Math.PI : -Math.PI, there);
       turn.setFromAxisAngle(UP, -this.yaw);
@@ -104,13 +129,8 @@ export class OnLift {
         this.from.copy(pos);
       }
     } else {
-      // up out of the seat, and round to face the valley
-      const { radius, seconds } = TURN;
-      const done = Math.min(1, this.time / seconds);
-      const angle = done * Math.PI;
-      pos.set(this.from.x + radius * (1 - Math.cos(angle)), 0, this.from.z + radius * Math.sin(angle));
-      pos.y = lerp(this.from.y, this.ground(pos.x, -pos.z), smooth(0, 0.12, done));
-      this.yaw = Math.PI - angle;
+      const { yaw, done } = getOff(this.from, this.seat, this.time, this.ground, pos);
+      this.yaw = yaw;
       turn.setFromAxisAngle(UP, -this.yaw);
       sit = smooth(0.16, 0, done);
       if (done === 1) {

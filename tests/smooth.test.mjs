@@ -15,7 +15,7 @@ const { Pace, refreshPeriod } = await import('../src/game/pace.ts');
 function play(resolution, hertz, seconds, cost) {
   const scales = [resolution.scale];
   for (let time = 0; time < seconds; ) {
-    const frame = Math.max(1 / hertz, cost(resolution.scale));
+    const frame = Math.max(resolution.every / hertz, cost(resolution.scale));
     time += frame;
     if (resolution.frame(frame, 1 / hertz)) {
       scales.push(resolution.scale);
@@ -54,10 +54,24 @@ describe('resolution', () => {
   test('stays clear at 60 when 120 is out of reach, and goes lower only on slow machines', () => {
     const decent = new Resolution(1.5);
     play(decent, 120, 60, chip(12, 2));
-    assert.equal(decent.scale, 1);
+    assert.ok(decent.scale >= 1, `${decent.scale}`);
     const slow = new Resolution(1.5);
     play(slow, 60, 60, chip(20, 15));
     assert.equal(slow.scale, 0.75);
+  });
+  test('settles on an even 60 when 120 is out of reach, and is sharp again', () => {
+    const resolution = new Resolution(1.5);
+    play(resolution, 120, 60, chip(9, 3));
+    assert.equal(resolution.every, 2);
+    assert.equal(resolution.scale, 1.5);
+  });
+  test('keeps 120 when it can, and never halves an ordinary screen', () => {
+    const quick = new Resolution(1.5);
+    play(quick, 120, 60, chip(3, 4));
+    assert.equal(quick.every, 1);
+    const slow = new Resolution(1.5);
+    play(slow, 60, 60, chip(20, 15));
+    assert.equal(slow.every, 1);
   });
   test('never goes above the sharpness of the screen, and ignores pauses', () => {
     const resolution = new Resolution(1);

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import type { Loadout } from '../skier/gear';
 import { SkierModel } from '../skier/model';
 import type { Pose } from '../skier/pose';
 import { BeatCounter } from './beat';
@@ -7,8 +8,9 @@ import { LOOKS } from './looks';
 import type { Heads } from './shapes';
 import { type Place, Walker, type Wish } from './walker';
 
-/** What someone is doing. `chair` is riding the chairlift with skis on; `serve` is behind the counter. */
-export type Activity = 'stand' | 'sit' | 'dance' | 'talk' | 'warm' | 'mug' | 'serve' | 'walk' | 'chair';
+/** What someone is doing. `chair` is riding the chairlift with skis on; for `ski` a `Skier` moves them; `serve` is behind the counter. */
+export type Activity =
+  'stand' | 'sit' | 'dance' | 'talk' | 'warm' | 'mug' | 'serve' | 'walk' | 'chair' | 'ski';
 
 export interface PersonModels {
   skier: GLTF;
@@ -19,6 +21,8 @@ export interface PersonOptions {
   /** hat, goggles and gloves off */
   indoors?: boolean;
   shadows?: boolean;
+  /** other clothes than usual */
+  gear?: Partial<Loadout>;
 }
 
 /** Metres from the camera: closer than this people are drawn in full, further than that not at all. */
@@ -37,6 +41,7 @@ const POSES: Record<Activity, Partial<OnFootPose>> = {
   mug: { walk: 1, mug: 1 },
   serve: { walk: 1, talk: 0.7 },
   chair: { sit: 1 },
+  ski: {},
 };
 
 /** Someone on the mountain who is not the player. */
@@ -62,9 +67,10 @@ export class Person {
     models: PersonModels,
     /** a number in `LOOKS` */
     readonly look: number,
-    { indoors = false, shadows = true }: PersonOptions = {},
+    { indoors = false, shadows = true, gear: other }: PersonOptions = {},
   ) {
-    const { gear, hair, height, build, gogglesUp = false, dance } = LOOKS[look % LOOKS.length];
+    const { gear: usual, hair, height, build, gogglesUp = false, dance } = LOOKS[look % LOOKS.length];
+    const gear = { ...usual, ...other };
     this.model = new SkierModel(models.skier, {
       crowd: true,
       head: models.heads[look % LOOKS.length],
@@ -90,7 +96,7 @@ export class Person {
   }
   set activity(activity: Activity) {
     this.now = activity;
-    if (activity === 'chair') {
+    if (activity === 'chair' || activity === 'ski') {
       this.model.gear = 'on';
     } else if (this.model.gear === 'on') {
       this.model.gear = 'off';
@@ -156,7 +162,7 @@ export class Person {
   }
 
   /** Chooses how much of the person to draw. Returns false if nothing is. */
-  private show(distance: number) {
+  show(distance: number) {
     const { model } = this;
     // a little room between the two, so that nobody flickers at the border
     model.level = distance > (model.level === 'near' ? NEAR + 1.5 : NEAR) ? 'far' : 'near';

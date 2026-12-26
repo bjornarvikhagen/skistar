@@ -16,10 +16,8 @@ const OUTFITS: Loadout[] = [
 ];
 /** The one who does grabs; the others spin. */
 const GRABBER = 1;
-/** metres from the player where friends give up and join again closer by */
-const LOST = 260;
 
-/** The friends who ski by themselves: one on every run, behind the menu and while you play. */
+/** The friends who ski behind the menu, one on every run. While you play, `Locals` are out there. */
 export class Friends {
   readonly skiers: Skier[];
 
@@ -71,18 +69,6 @@ export class Friends {
         skier.step(STEP, inputs[i]);
       });
     };
-  }
-
-  /** Keeps them around the player: whoever is far off joins again further up, out of sight. */
-  accompany(at: THREE.Vector3) {
-    const s = -at.z;
-    this.skiers.forEach((skier, i) => {
-      const isLost = skier.frozen || Math.abs(skier.s - s) > LOST;
-      const from = s - 150 - i * 30;
-      if (isLost && from > 40 && from < LENGTH - 200) {
-        this.drop(i, from);
-      }
-    });
   }
 
   isNearTheEnd(i: number) {

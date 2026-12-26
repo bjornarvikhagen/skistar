@@ -21,7 +21,8 @@ export interface Landing {
   impact: number;
 }
 export interface SkierEvents {
-  takeoff?(): void;
+  /** `power` is 0 when the snow only drops away for a moment, and 1 for the highest jump */
+  takeoff?(power: number): void;
   land?(landing: Landing): void;
   crash?(why: string): void;
   /** a body part hits the snow during a fall */
@@ -34,6 +35,8 @@ const UP = new THREE.Vector3(0, 1, 0);
 const RIGHT = new THREE.Vector3(1, 0, 0);
 const HALF_TURN = Math.PI;
 const FULL_TURN = Math.PI * 2;
+/** radians per second, for the turn after jumping off the lift */
+const HALF_TURN_SPEED = 4.6;
 const GRAVITY = 9.81;
 /** a little more than real, so that jumps stay modest */
 const GRAVITY_IN_THE_AIR = 10.4;
@@ -92,6 +95,8 @@ export class Skier {
   private grabTime = 0;
   private grab = SAFETY;
   private takeoffYaw = 0;
+  /** what is left of the half turn after jumping off the lift, in radians; steering ends it */
+  private halfTurn = 0;
   /** opening up for the landing, 0 to 1 */
   private opening = 0;
 
@@ -108,6 +113,8 @@ export class Skier {
   readonly normal = new THREE.Vector3(0, 1, 0);
   readonly up = new THREE.Vector3(0, 1, 0);
   private bodyYaw = 0;
+  /** the side the skis slide out to, from -1 to 1; it swings over */
+  private slideSide = 0;
   /** how far a spin tips off its axis */
   private cork = 0;
   /** rocking back upright after an uneven flip */
@@ -153,6 +160,17 @@ export class Skier {
     this.yaw = this.bodyYaw = yaw;
     this.parked = true;
     this.place(0.001, noInput(), true);
+  }
+
+  /** Lets go of a chair in the air. Without steering, the body turns half round on the way down. */
+  dropFrom(at: THREE.Vector3, vel: THREE.Vector3, yaw: number) {
+    this.reset(-at.z, at.x);
+    this.pos.copy(at);
+    this.vel.copy(vel);
+    this.yaw = this.bodyYaw = yaw;
+    this.up.copy(UP);
+    this.takeOff(0.3);
+    this.halfTurn = HALF_TURN;
   }
 
   /** Lets go of everything the body was in the middle of. */
@@ -313,9 +331,9 @@ export class Skier {
     if (pop) {
       this.vel.addScaledVector(UP, pop);
       pos.y = Math.max(pos.y, snow) + 0.03;
-      this.takeOff();
+      this.takeOff(clamp(pop / 3, 0.2, 1));
     } else if (gap > (onKicker ? 0.12 : 0.3 + 0.004 * speed)) {
-      this.takeOff();
+      this.takeOff(onKicker ? 0.4 : 0);
     } else {
       this.compress = damp(this.compress, clamp((-gap / dt) * 0.02, 0, 0.5), 8, dt);
       pos.y = snow;
@@ -342,15 +360,16 @@ export class Skier {
 
   // --- in the air ---
 
-  private takeOff() {
+  private takeOff(power = 0) {
     this.grounded = false;
     this.airTime = this.grabTime = 0;
     this.spin = this.flip = this.spinSpeed = this.flipSpeed = 0;
     this.opening = 0;
     this.takeoffYaw = this.yaw;
+    this.halfTurn = 0;
     this.wasLoading = false;
     this.charge = 0;
-    this.on.takeoff?.();
+    this.on.takeoff?.(power);
   }
 
   private fly(dt: number, input: Input) {
@@ -371,7 +390,7 @@ export class Skier {
     const spin = input.steer * (5.6 + this.stats.pop * 0.35) * (1 - this.opening * 0.45);
     this.spinSpeed = damp(this.spinSpeed, spin, input.steer ? 5.5 : 4, dt);
     this.flipSpeed = this.somersault(input.flip * (6.2 + this.stats.pop * 0.25), squareUp, dt);
-    this.spin += this.spinSpeed * dt;
+    this.spin += this.spinSpeed * dt + this.turnHalf(dt, input);
     this.flip += this.flipSpeed * dt;
     if (input.grab) {
       if (!this.grabTime) {
@@ -385,6 +404,15 @@ export class Skier {
     if (clear <= 0) {
       this.touchDown(snow);
     }
+  }
+
+  private turnHalf(dt: number, { steer, flip }: Input) {
+    if (steer || flip) {
+      this.halfTurn = 0;
+    }
+    const turn = Math.min(this.halfTurn, HALF_TURN_SPEED * Math.min(1, this.airTime * 4) * dt);
+    this.halfTurn -= turn;
+    return turn;
   }
 
   /** Flipping speed: builds while held; let go, or get near the snow, and the skier gets their feet down on their own. */
@@ -417,7 +445,7 @@ export class Skier {
     const goes = Math.atan2(this.vel.x, -this.vel.z);
     const twist = Math.abs(offBy(this.takeoffYaw + this.spin - goes, HALF_TURN));
     this.vel.addScaledVector(this.normal, impact);
-    if (this.airTime > 0.3) {
+    if (this.airTime > 0.3 && !this.isSafe) {
       if (tilt > 0.95) {
         return this.crash('Not quite round');
       }
@@ -500,6 +528,8 @@ export class Skier {
   }
 
   private turnBody(dt: number, { brake }: Input, snap: boolean) {
+    const side = (this.edge || brake ? Math.sign(this.edge || 1) : 0) * (this.isBackwards ? -1 : 1);
+    this.slideSide = snap ? side : damp(this.slideSide, side, 7, dt);
     const { root, pose } = this.model;
     const air = !this.grounded;
     const wantedUp = air ? UP.clone().lerp(this.normal, 0.35) : this.normal;
@@ -537,8 +567,7 @@ export class Skier {
   }
   /** Sliding skis point further round than the skier travels. */
   private skidYaw(brake: boolean) {
-    const side = (this.edge || brake ? Math.sign(this.edge || 1) : 0) * (this.isBackwards ? -1 : 1);
-    return this.skid * (brake ? 0.95 : 0.28) * side;
+    return this.skid * (brake ? 0.95 : 0.28) * this.slideSide;
   }
 
   private poseBody(dt: number, input: Input) {

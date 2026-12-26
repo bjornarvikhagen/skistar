@@ -60,6 +60,11 @@ export class View {
     this.resize();
   }
 
+  /** seconds between frames, on a screen that refreshes every `refresh` seconds */
+  frameTime(refresh: number) {
+    return refresh * this.resolution.every;
+  }
+
   resize() {
     this.cam.aspect = innerWidth / innerHeight;
     this.cam.updateProjectionMatrix();
@@ -99,6 +104,23 @@ export class View {
       .addScaledVector(up, Math.round(y / pixel) * pixel - y);
     sun.target.position.copy(centre);
     sun.position.copy(centre).addScaledVector(toSun, SHADOW.sunDistance);
+  }
+
+  /**
+   * Draws everything once, whether it can be seen or not. The graphics chip then has all shapes, pictures and shaders,
+   * and nothing has to be fetched in the middle of the game when it first comes into view.
+   */
+  warmUp() {
+    const before: [THREE.Object3D, boolean, boolean][] = [];
+    this.scene.traverse((o) => {
+      before.push([o, o.visible, o.frustumCulled]);
+      o.visible = true;
+      o.frustumCulled = false;
+    });
+    this.draw(0, { blur: 0, exposure: 1 });
+    for (const [o, visible, frustumCulled] of before) {
+      Object.assign(o, { visible, frustumCulled });
+    }
   }
 
   draw(dt: number, look: { blur: number; exposure: number }) {

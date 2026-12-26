@@ -39,7 +39,7 @@ async function play(index) {
   const spot = (v) => [near(v.x), near(v.y), near(v.z)];
   const sounds = [];
   game.sound.start = () => {};
-  for (const name of ['clap', 'thump', 'whoosh', 'crash']) {
+  for (const name of ['clap', 'jump', 'land', 'thud', 'crash', 'step', 'skate', 'swoosh', 'grab', 'click']) {
     game.sound[name] = (n) => sounds.push([name, near(n ?? 0)]);
   }
 

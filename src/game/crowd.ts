@@ -2,8 +2,6 @@ import * as THREE from 'three';
 import { lineFor } from '../people/lines';
 import { type Activity, Person, type PersonModels } from '../people/person';
 import { LENGTH } from '../world/pistes';
-import type { ChairPlace } from '../world/props/lift';
-import { onChair, SEAT_TO_SKIS } from './on-lift';
 import type { World } from './world';
 
 /** Who is in the lodge: which kind of place, how many of them, and what they do there. */
@@ -32,8 +30,6 @@ const STROLLS: [x: number, s: number][][] = [
     [10, LENGTH + 104],
   ],
 ];
-/** Every so many chairs someone rides up, on this seat. The player sits on seat 1. */
-const RIDERS = { every: 7, seats: [2, 3, 0] };
 
 /** metres from the player where people can be talked to, and where they get out of the way */
 const TALK_REACH = 1.9;
@@ -50,17 +46,14 @@ interface Stroller {
   rest: number;
 }
 
-/** Everyone who isn't skiing: in the lodge, on the square, on the summit and on the lift. */
+/** Everyone who isn't skiing: in the lodge, on the square and on the summit. */
 export class Crowd {
   readonly group = new THREE.Group();
   private standing: Person[] = [];
-  private riders: { person: Person; chair: number; seat: number }[] = [];
   private strollers: Stroller[] = [];
   /** who is talking to the player, the way they faced before, and seconds left */
   private talking?: { person: Person; yaw: number; left: number };
   private indoors: Person[] = [];
-  private chair: ChairPlace = { at: new THREE.Vector3(), yaw: 0, swing: 0 };
-  private at = new THREE.Vector3();
   private turn = new THREE.Quaternion();
 
   constructor(
@@ -74,7 +67,7 @@ export class Crowd {
       this.group.add(person.model.root);
       return person;
     };
-    const { lodge, props } = world;
+    const { lodge } = world;
     for (const { spot: kind, people, activity, mug = false } of INDOORS) {
       const spots = lodge.spots.filter((spot) => spot.kind === kind);
       for (let i = 0; i < people; i++) {
@@ -96,14 +89,6 @@ export class Crowd {
       const [x, s] = path[0];
       person.place(new THREE.Vector3(x, world.floor(x, -s), -s), 0);
       this.strollers.push({ person, path, next: 1, rest: 0 });
-    }
-    for (let chair = 2, i = 0; chair < props.lift.count; chair += RIDERS.every, i++) {
-      if (i < 6) {
-        this.riders.push({ person: invite('chair'), chair, seat: RIDERS.seats[i % RIDERS.seats.length] });
-      }
-    }
-    for (const { person } of this.riders) {
-      person.place(this.at, 0, SEAT_TO_SKIS);
     }
   }
 
@@ -158,7 +143,7 @@ export class Crowd {
     }
   }
 
-  update(dt: number, beat: number, cam: THREE.Vector3, player: THREE.Vector3, reserveChairs = false) {
+  update(dt: number, beat: number, cam: THREE.Vector3, player: THREE.Vector3) {
     const { world, talking } = this;
     if (talking) {
       talking.left -= dt;
@@ -177,17 +162,6 @@ export class Crowd {
     }
     for (const stroller of this.strollers) {
       this.stroll(stroller, dt, cam);
-    }
-    for (const { person, chair, seat } of this.riders) {
-      const { lift } = world.props;
-      const left = lift.untilLeaving(chair);
-      const isUp = !reserveChairs && left > 0 && left < lift.rideTime;
-      person.model.root.visible = isUp;
-      if (isUp) {
-        onChair(lift.where(chair, this.chair), seat, this.at, this.turn);
-        person.carry(this.at, this.turn);
-        person.update(dt, beat, this.at.distanceTo(cam));
-      }
     }
     if (cam.distanceTo(world.lodge.group.position) < 60) {
       world.lodge.shadePeople([player, ...this.indoors.map(({ model }) => model.root.position)]);

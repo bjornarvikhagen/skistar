@@ -4,6 +4,7 @@ import { Sound } from '../audio/sound';
 import { U } from '../gfx';
 import { INDOOR_EXPOSURE } from '../indoors';
 import { clamp, damp, lerp, smooth } from '../math';
+import { lineFor } from '../people/lines';
 import type { Person } from '../people/person';
 import { loadGear, pick } from '../skier/gear';
 import { noInput } from '../skier/input';
@@ -21,7 +22,9 @@ import { STEP, StepClock } from './clock';
 import { collide } from './collisions';
 import { Controls } from './controls';
 import { Crowd } from './crowd';
+import { Foley } from './foley';
 import { Friends } from './friends';
+import { Locals } from './locals';
 import { OnFoot } from './on-foot';
 import { OnLift } from './on-lift';
 import { Pace } from './pace';
@@ -51,6 +54,7 @@ const THING_REACH = 1.6;
 const DOOR_REACH = 4.2;
 
 const above = (at: THREE.Vector3, height: number) => at.clone().setY(at.y + height);
+const headAt = (at: THREE.Vector3) => above(at, 1.25);
 /** Just over someone's head. */
 const headOf = ({ model, activity }: Person) => above(model.root.position, activity === 'sit' ? 1.55 : 2);
 
@@ -87,6 +91,10 @@ export class Game {
   /** when a run starts for everyone at once, on the clock of `performance.now()` */
   private startAt?: number;
   private crowd!: Crowd;
+  private locals!: Locals;
+  private foley!: Foley;
+  /** what the person beside the player says on the lift, and where their head is */
+  private chat = { chair: -1, next: 0, at: new THREE.Vector3() };
   private travel: Travel;
 
   private gear = loadGear();
@@ -187,11 +195,15 @@ export class Game {
     hero.solids = (x, z, visit) => {
       world.obstacles(x, z, visit);
       this.multiplayer?.bodies(visit);
+      this.locals.bodies(visit);
     };
     this.crowd = new Crowd(world, this.models);
-    this.view.scene.add(this.crowd.group);
+    this.locals = new Locals(world, this.models);
+    this.view.scene.add(this.crowd.group, this.locals.group);
+    this.foley = new Foley(this.sound, world);
     this.lift = new OnLift(world.props.lift, hero.model, (x, s) => mountain.height(x, s));
     this.showFriends();
+    this.view.warmUp();
   }
 
   // --- the skier ---
@@ -199,10 +211,14 @@ export class Game {
   private createHero(models: Models) {
     const { sound, chase, snow } = this;
     const hero = new Skier(new SkierModel(models.skier), FLAT, {
-      takeoff: () => sound.whoosh(),
+      takeoff: (power) => {
+        if (power) {
+          sound.jump(power);
+        }
+      },
       land: (landing) => {
-        const { impact } = landing;
-        sound.thump(impact / 13);
+        const { impact, quality } = landing;
+        sound.land(impact / 13, this.foley.deep(hero.pos.x, hero.pos.z), quality !== 'sketchy');
         chase.bump(impact / 15);
         snow.spray.burst(hero.pos, hero.vel, Math.min(130, 20 + impact * 11), 1.4 + impact * 0.24);
         if (!this.finished) {
@@ -216,7 +232,7 @@ export class Game {
         this.run?.crash(why);
       },
       thud: (force) => {
-        sound.thump(clamp(force / 16, 0.12, 0.8));
+        sound.thud(force / 16);
         chase.bump(force / 40);
         const grains = Math.min(18, 3 + force * 1.6);
         snow.spray.burst(hero.pos, hero.vel.clone().multiplyScalar(0.3), grains, 1 + force * 0.14);
@@ -279,6 +295,7 @@ export class Game {
   }
   private showFriends() {
     this.friends.start();
+    this.locals.hide();
     this.menuCamera.cut();
     this.snow.trails.clear();
     this.hero.model.root.visible = false;
@@ -304,9 +321,7 @@ export class Game {
     (document.activeElement as HTMLElement | null)?.blur();
     await this.travel.go(() => {
       this.leaving = false;
-      if (this.state !== 'hud') {
-        this.friends.hide();
-      }
+      this.friends.hide();
       this.hero.model.root.visible = true;
       this.snow.trails.clear();
       this.run = null;
@@ -314,12 +329,22 @@ export class Game {
       this.ui.count('');
       this.ui.hideResult();
       arrive();
+      this.meetLocals();
       this.go('hud');
       if (!this.hasRidden) {
         this.hasRidden = true;
         this.sound.restart();
       }
     });
+  }
+
+  /** The people who ski here are wherever the player is. In a room the other players take their place. */
+  private meetLocals(company?: number) {
+    if (this.multiplayer.connected) {
+      this.locals.hide();
+    } else {
+      this.locals.scatter(this.hero.pos, this.mountain.nearest(this.hero.pos.x, this.hero.s).index, company);
+    }
   }
 
   /** To the top of a run, with a countdown. */
@@ -430,6 +455,8 @@ export class Game {
     const yaw = this.mode === 'walk' ? foot.walker.yaw : hero.yaw;
     this.wasWalking = this.mode === 'walk';
     this.lift.start(hero.pos, yaw);
+    this.locals.join(this.lift.chair);
+    this.chat.chair = -1;
     this.mode = 'lift';
     this.run = null;
     this.finished = 0;
@@ -448,7 +475,44 @@ export class Game {
     hero.vel.set(0, 0, -3);
   }
   private skipLift() {
-    void this.travel.go(() => this.lift.skip());
+    void this.travel.go(() => {
+      this.lift.skip();
+      this.hero.pos.copy(this.lift.pos);
+      this.meetLocals(this.lift.chair);
+    });
+  }
+  /** Lets go of the chair, and falls down to the snow with the skis on. */
+  private jumpOff() {
+    const { hero, lift } = this;
+    const at = lift.pos.clone();
+    // pushing off against the seat takes away some of the speed uphill
+    const vel = lift.speed(new THREE.Vector3()).multiplyScalar(0.55);
+    this.onSkis(-at.z, at.x);
+    hero.model.root.visible = true;
+    hero.dropFrom(at, vel, lift.yaw);
+    this.chase.takeOver(this.view.cam, hero.yaw, hero.pos);
+    this.ui.pop('Geronimo!', '', 's');
+  }
+
+  /** The person beside the player has something to say now and then. */
+  private chatOnLift(dt: number) {
+    const { chat, lift, ui } = this;
+    const companion = lift.phase === 'riding' ? this.locals.companion(lift.chair) : undefined;
+    if (!companion) {
+      return;
+    }
+    const { person } = companion;
+    if (chat.chair !== lift.chair) {
+      Object.assign(chat, { chair: lift.chair, next: 5 });
+    }
+    chat.at.copy(companion.at).setY(companion.at.y + 1.5);
+    chat.next -= dt;
+    person.model.lookAt = chat.next > 40 || chat.next < 1 ? headAt(this.hero.pos) : null;
+    if (chat.next <= 0) {
+      const { name, line } = lineFor(person);
+      ui.says(name, line, chat.at);
+      chat.next = 46;
+    }
   }
 
   // --- what the player can do where they are ---
@@ -460,12 +524,17 @@ export class Game {
     }
     if (mode === 'lift') {
       const view = lift.ownEyes ? 'See yourself' : 'Your own eyes';
-      return lift.phase === 'riding' && lift.left > 12
-        ? [
-            { key: 'E', label: view, run: () => lift.switchView() },
-            { key: 'Space', label: 'Skip to the top', run: () => this.skipLift() },
-          ]
-        : [];
+      const actions: Action[] = [];
+      if (lift.phase === 'riding' && lift.left > 12) {
+        actions.push(
+          { key: 'E', label: view, run: () => lift.switchView() },
+          { key: 'Space', label: 'Skip to the top', run: () => this.skipLift() },
+        );
+      }
+      if (lift.canJump) {
+        actions.push({ key: 'F', label: 'Jump off', run: () => this.jumpOff() });
+      }
+      return actions;
     }
     const actions: Action[] = [];
     const speed = mode === 'walk' ? 0 : hero.speed;
@@ -492,6 +561,18 @@ export class Game {
           label: 'Change gear',
           at: above(thing.at, 2),
           run: () => this.open('gear'),
+        });
+      }
+      const waiting = actions.length ? undefined : this.locals.near(hero.pos);
+      if (waiting) {
+        actions.push({
+          key: 'E',
+          label: 'Talk',
+          at: headOf(waiting),
+          run: () => {
+            const { name, line } = lineFor(waiting, 'queue');
+            this.ui.says(name, line, headOf(waiting));
+          },
         });
       }
       const someone = actions.length ? undefined : this.crowd.near(hero.pos);
@@ -620,6 +701,9 @@ export class Game {
   private frame(now: number) {
     requestAnimationFrame((next) => this.frame(next));
     const seconds = (now - this.lastFrame) / 1000;
+    if (seconds < this.view.frameTime(this.pace.period) - this.pace.period / 2) {
+      return; // the picture stays for another refresh
+    }
     this.lastFrame = now;
     if (this.busy || document.hidden || this.manual) {
       return;
@@ -646,7 +730,8 @@ export class Game {
         (this.mode === 'walk' && hero.pos.distanceTo(world.lodge.doorway) < DOOR_REACH) ||
         this.multiplayer.nearDoor(DOOR_REACH);
       world.lodge.update(dt, beat, view.cam.position);
-      this.crowd.update(dt, U.uBeat.value, view.cam.position, hero.pos, this.multiplayer.connected);
+      this.crowd.update(dt, U.uBeat.value, view.cam.position, hero.pos);
+      this.locals.update(dt, view.cam.position, this.snow, hero.pos, this.mode === 'ski' && hero.speed > 6);
     }
     const skiing = state === 'hud' && this.mode === 'ski';
     hero.model.gogglesUp = !skiing || this.finished > 0.6;
@@ -658,17 +743,17 @@ export class Game {
       this.tickGear(dt);
     }
 
-    sound.mix(
-      {
-        speed: skiing ? hero.speed : 0,
-        edge: hero.edge,
-        air: !hero.grounded,
-        flow: this.run?.flow ?? 0,
-        down: hero.crashed > 0 && !hero.rising,
-        riding: skiing && this.count <= 0,
-      },
-      dt,
-    );
+    this.foley.update(dt, {
+      mode: this.mode,
+      playing: state === 'hud',
+      started: this.count <= 0,
+      flow: this.run?.flow ?? 0,
+      hero,
+      walking: this.mode === 'walk' ? this.foot.walker.speed : 0,
+      lift: this.lift,
+      locals: this.locals,
+      cam: view.cam,
+    });
     const onMountain =
       state === 'hud' ||
       state === 'pause' ||
@@ -738,8 +823,11 @@ export class Game {
         world,
         this.crowd,
         view.cam,
-        () => this.sound.thump(0.3),
-        (p, radius) => this.multiplayer.push(p, radius),
+        () => this.sound.click(),
+        (p, radius) => {
+          this.multiplayer.push(p, radius);
+          this.locals.push(p, radius);
+        },
       );
       hero.pos.copy(this.foot.walker.pos);
       if (isOnSkis) {
@@ -749,15 +837,13 @@ export class Game {
       this.lift.seat = this.multiplayer.seat;
       const isOff = this.lift.tick(dt, controls.lookWithKeys(dt), this.time, view.cam);
       hero.pos.copy(this.lift.pos);
+      this.chatOnLift(dt);
       if (isOff) {
         this.leaveLift();
       }
     }
     if (this.multiplayer.connected) {
-      this.friends.hide();
-    } else {
-      this.friends.accompany(hero.pos);
-      this.moveFriends(dt);
+      this.locals.hide();
     }
 
     ui.youAreHere(hero.pos.x, hero.s);
@@ -786,11 +872,11 @@ export class Game {
     const { run } = this;
     hero.coasting = !run || this.finished > 0;
     const input = this.controls.read(!hero.grounded);
-    // the friends share the clock, so this has its own
     this.heroClock.run(dt, () => {
       hero.step(STEP, input);
       const near = collide(this.world, hero);
       this.multiplayer.collide(hero, STEP);
+      this.locals.collide(hero);
       if (run && !this.finished && !hero.frozen) {
         run.update(STEP);
         run.shave(near);
@@ -827,17 +913,23 @@ export class Game {
     }
   }
   private heroClock = new StepClock();
+  /** the number on the screen */
+  private counted = '';
 
   private countDown(dt: number) {
     if (this.count <= 0) {
       return;
     }
     this.count = this.startAt === undefined ? this.count - dt : (this.startAt - performance.now()) / 1000;
-    this.ui.count(this.count > 0 ? String(Math.min(3, Math.ceil(this.count / 0.85))) : '');
+    const left = this.count > 0 ? String(Math.min(3, Math.ceil(this.count / 0.85))) : '';
+    if (left !== this.counted) {
+      this.counted = left;
+      this.sound.count(!left);
+    }
+    this.ui.count(left);
     if (this.count <= 0) {
       this.hero.frozen = false;
       this.hero.vel.set(0, 0, -3.5);
-      this.sound.whoosh();
     }
   }
 

@@ -304,6 +304,32 @@ describe('the game', { concurrency: 4 }, () => {
       await page.keyboard.up('KeyW');
     }));
 
+  test('skis: pushing off is smooth, however long you have played', () =>
+    play({}, async (game) => {
+      const jump = await game.read(async () => {
+        const { game } = window;
+        game.manual = true;
+        game.post.composer.render = () => {};
+        await game.startInVillage();
+        const { hero } = game;
+        game.onSkis(2040, 20);
+        hero.model.time += 1800;
+        let most = 0;
+        for (let i = 0; i < 180; i++) {
+          const before = hero.model.skis.map((ski) => ski.position.clone());
+          if (i > 20) {
+            game.keys.add('KeyW');
+          }
+          game.tick(1 / 60);
+          if (i > 2) {
+            most = Math.max(most, ...hero.model.skis.map((ski, k) => ski.position.distanceTo(before[k])));
+          }
+        }
+        return most;
+      });
+      assert.ok(jump < 0.05, `a ski moved ${jump} m in one frame`);
+    }));
+
   test('landing: the skis stay the way they land', () =>
     play({}, async (game) => {
       await game.clickMap(0);
@@ -393,6 +419,63 @@ describe('the game', { concurrency: 4 }, () => {
       await page.keyboard.up('KeyW');
     }));
 
+  test('the lift: nobody rides alone, and you can jump off on the way', () =>
+    play({}, async (game) => {
+      await game.walkInVillage();
+      await game.goTo(4, 2063);
+      await game.offers('Ride the lift');
+      await game.press('KeyE');
+      await game.until(`game.mode === 'lift' && game.lift.phase === 'riding'`);
+      const company = () => game.read('game.locals.companion(game.lift.chair)?.name');
+      const name = await company();
+      assert.ok(name, 'someone is beside you');
+      assert.notEqual(await game.read('game.locals.companion(game.lift.chair).seat'), 1);
+      await game.until(`document.querySelector('#says').textContent.includes('${name}')`);
+      await game.read('game.world.props.lift.skip(60)');
+      await game.offers('Jump off');
+      await game.press('KeyF');
+      await game.until(`game.mode === 'ski' && !game.hero.grounded`);
+      await game.until('game.hero.grounded');
+      const landed = await game.read(
+        '({ down: game.hero.crashed, turned: Math.cos(game.hero.yaw), seen: game.hero.model.root.visible, run: game.run })',
+      );
+      assert.equal(landed.down, 0, 'lands on the skis');
+      assert.ok(landed.turned > 0.9, 'facing down the hill');
+      assert.ok(landed.seen);
+      assert.equal(landed.run, null, 'only a trip from the top is scored');
+    }));
+
+  test('people ski the runs, queue for the lift, ride it up and ski down again', () =>
+    play({}, async (game) => {
+      const saw = await game.read(async () => {
+        const { game } = window;
+        game.manual = true;
+        game.post.composer.render = () => {};
+        await game.startInVillage();
+        const orders = game.locals.all.map(() => ['']);
+        for (let i = 0; i < 60 * 100; i++) {
+          game.tick(1 / 60);
+          for (const [n, { doing }] of game.locals.all.entries()) {
+            if (doing !== orders[n].at(-1)) {
+              orders[n].push(doing);
+            }
+          }
+        }
+        const { lift } = game.world.props;
+        const chairs = game.locals.all.filter((one) => one.doing === 'riding');
+        return {
+          orders: orders.map((order) => order.join(' ')),
+          queue: game.locals.queue.length,
+          shared: chairs.some((a) => chairs.some((b) => a !== b && a.chair === b.chair && a.seat === b.seat)),
+          count: lift.count,
+        };
+      });
+      const all = saw.orders.join('; ');
+      assert.match(all, /skiing gliding queueing boarding riding/);
+      assert.ok(saw.queue >= 2, 'some always wait, to keep the player company');
+      assert.equal(saw.shared, false, 'one person to a seat');
+    }));
+
   test('the lodge: walk in through the door, talk, use the map and the gear rack', () =>
     play({}, async (game) => {
       const { page } = game;
@@ -478,6 +561,20 @@ describe('the game', { concurrency: 4 }, () => {
       await game.until('game.sound.playing');
       await game.page.reload();
       await game.until(`window.game?.sound.name.startsWith('skistar-click-track')`);
+    }));
+
+  test('sound: the snow is heard on the way down, and falls silent in the air and on pause', () =>
+    play({}, async (game) => {
+      await game.clickMap(0);
+      await game.isRiding(0);
+      await game.until('!!game.sound.mixer?.loops');
+      const loud = 'game.sound.mixer.loops.glide.volume.gain.value';
+      await game.until(`game.hero.speed > 6 && ${loud} > 0.1`);
+      await game.read('void (game.hero.pos.y += 25, game.hero.takeOff())');
+      await game.until(`!game.hero.grounded && ${loud} < 0.02`);
+      await game.until(`game.hero.grounded && !game.hero.crashed && ${loud} > 0.1`);
+      await game.press('KeyP');
+      await game.until(`game.state === 'pause' && ${loud} < 0.01`);
     }));
 
   test('plays on when the browser blocks storage', () =>
