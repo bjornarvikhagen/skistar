@@ -94,6 +94,9 @@ export class Trails {
       return;
     }
     const isNew = !line.drawing || gap > LONGEST_GAP;
+    if (isNew) {
+      line.next = (line.next + 1) % MARKS; // leaves the invisible end of the line before this one
+    }
     line.drawing = true;
     line.last.copy(at);
     if (isNew && (gap > LONGEST_GAP || gap < 0.01)) {
@@ -117,16 +120,21 @@ export class Trails {
     const line = this.lines[ski];
     const first = (ski * MARKS + line.next) * 2;
     const angle = Math.atan2(tx, -tz);
+    line.next = (line.next + 1) % MARKS;
+    // The ring joins the newest mark to the oldest ones. Two of those are hidden, since a piece shows if either end
+    // does, and the first of them is moved here.
+    const end = (ski * MARKS + line.next) * 2;
+    const afterEnd = (ski * MARKS + ((line.next + 1) % MARKS)) * 2;
     [-1, 1].forEach((side, i) => {
       const x = at.x - tz * width * side;
       const z = at.z + tx * width * side;
-      this.pos.set([x, ground(x, -z) + 0.012, z], (first + i) * 3);
+      const place = [x, ground(x, -z) + 0.012, z];
+      this.pos.set(place, (first + i) * 3);
       this.info.set([side, line.length, angle, depth], (first + i) * 4);
+      this.pos.set(place, (end + i) * 3);
+      this.info.set([side, line.length, angle, 0], (end + i) * 4);
+      this.info[(afterEnd + i) * 4 + 3] = 0;
     });
-    line.next = (line.next + 1) % MARKS;
-    // hide the oldest mark, so the end of the ring doesn't join the start
-    const oldest = (ski * MARKS + line.next) * 2;
-    this.info[oldest * 4 + 3] = this.info[oldest * 4 + 7] = 0;
     this.mesh.geometry.attributes.position.needsUpdate = true;
     this.mesh.geometry.attributes.dat.needsUpdate = true;
   }
