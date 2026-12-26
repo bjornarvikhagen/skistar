@@ -11,6 +11,7 @@ Run in an empty work folder, in this order (`blender -b -P file -- args` for the
 7. `MH=MHDIR 7_assemble.py PROJECT` fits everything and writes `public/assets/rider.glb`, its textures and `src/skier/rig.json`
 8. `8_details.py PROJECT` adds the neck and the hair to `rider.glb`, evens out dark specks from the scan, tucks the neck
    warmer in under the jacket and draws `locks.webp`, `creases.webp` and `pores.webp`. It needs numpy, scipy and Pillow
+9. `9_people.py` builds everyone you meet in the village and the lodge; what it needs is at the top of the file
 
 Each piece of kit has three textures: `_col` (colour), `_nrm` (small bumps) and `_orm` (green is roughness, blue is metal).
 `glb.py` reads and writes the finished file.
