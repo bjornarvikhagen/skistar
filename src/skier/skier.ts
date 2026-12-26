@@ -224,6 +224,11 @@ export class Skier {
     this.bodyYaw -= turns;
   }
 
+  /** Just got up: nothing knocks them down again right away. */
+  get isSafe() {
+    return this.safe > 0;
+  }
+
   /** Sliding tails first, after landing a half turn. */
   get isBackwards() {
     const { vel, yaw } = this;

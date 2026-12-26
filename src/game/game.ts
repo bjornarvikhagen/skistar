@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Multiplayer } from '../../multiplayer';
 import { Sound } from '../audio/sound';
 import { U } from '../gfx';
 import { INDOOR_EXPOSURE } from '../indoors';
@@ -73,13 +74,18 @@ export class Game {
   readonly ui: UI;
   readonly controls: Controls;
   readonly pace = new Pace();
-  private snow = new SnowEffects();
+  readonly snow = new SnowEffects();
   private confetti = new Confetti();
   private dust = diamondDust();
   private chase = new ChaseCamera();
   private menuCamera = new MenuCamera();
   private clock = new StepClock();
   private friends!: Friends;
+  private multiplayer!: Multiplayer;
+  /** fell while on foot: the skis come off again afterwards */
+  private wasKnocked = false;
+  /** when a run starts for everyone at once, on the clock of `performance.now()` */
+  private startAt?: number;
   private crowd!: Crowd;
   private travel: Travel;
 
@@ -164,6 +170,7 @@ export class Game {
     this.friends = new Friends(models.skier, view.scene, mountain);
     void this.sound.findSong();
     await this.travel.load(mountain, view.renderer, models, () => this.settleIn());
+    this.multiplayer = new Multiplayer(this, models.skier);
     this.go('menu');
     requestAnimationFrame((now) => this.frame(now));
   }
@@ -177,6 +184,10 @@ export class Game {
       skier.solids = (x, z, visit) => world.obstacles(x, z, visit);
       skier.walls = (p, radius) => world.lodge.keepOut(p, radius);
     }
+    hero.solids = (x, z, visit) => {
+      world.obstacles(x, z, visit);
+      this.multiplayer?.bodies(visit);
+    };
     this.crowd = new Crowd(world, this.models);
     this.view.scene.add(this.crowd.group);
     this.lift = new OnLift(world.props.lift, hero.model, (x, s) => mountain.height(x, s));
@@ -210,7 +221,12 @@ export class Game {
         const grains = Math.min(18, 3 + force * 1.6);
         snow.spray.burst(hero.pos, hero.vel.clone().multiplyScalar(0.3), grains, 1 + force * 0.14);
       },
-      up: () => this.ui.pop('Up you get', '', 's'),
+      up: () => {
+        this.ui.pop('Up you get', '', 's');
+        if (this.wasKnocked) {
+          this.stepOut();
+        }
+      },
     });
     this.hero = hero;
     this.foot = new OnFoot(hero.model);
@@ -307,10 +323,11 @@ export class Game {
   }
 
   /** To the top of a run, with a countdown. */
-  async ride(piste: number) {
+  async ride(piste: number, startAt?: number) {
     this.ui.sel = piste;
     await this.leaveFor(() => {
-      this.onSkis(2, this.mountain.pistes[piste].centre(2));
+      this.onSkis(2, this.mountain.pistes[piste].centre(2) + this.multiplayer.offset);
+      this.startAt = startAt;
       this.hero.frozen = true;
       this.count = COUNTDOWN;
       this.beginRun();
@@ -320,8 +337,8 @@ export class Game {
   async startInVillage() {
     await this.leaveFor(() => {
       const { at, yaw } = this.world.lodge.door;
-      const x = at.x - Math.sin(yaw) * DOORSTEP;
-      const z = at.z + Math.cos(yaw) * DOORSTEP;
+      const x = at.x - Math.sin(yaw) * DOORSTEP + Math.cos(yaw) * this.multiplayer.offset;
+      const z = at.z + Math.cos(yaw) * DOORSTEP + Math.sin(yaw) * this.multiplayer.offset;
       this.onFoot(new THREE.Vector3(x, this.world.floor(x, z), z), yaw);
     });
   }
@@ -344,6 +361,7 @@ export class Game {
   private onSkis(s: number, x: number) {
     const { hero } = this;
     this.foot.stop();
+    this.wasKnocked = false;
     this.mode = 'ski';
     hero.model.gear = 'on';
     hero.model.pose.walk = hero.model.pose.sit = 0;
@@ -361,9 +379,37 @@ export class Game {
     hero.stand(foot.walker.pos, foot.walker.yaw);
     this.chase.takeOver(this.view.cam, foot.walker.yaw, hero.pos);
   }
+  /** Another player crashed into you: `x` and `z` are what that does to your speed. */
+  knock(x: number, z: number, why: string) {
+    const { hero, foot, mode, world } = this;
+    if (
+      this.state !== 'hud' ||
+      this.leaving ||
+      this.count > 0 ||
+      hero.crashed ||
+      hero.isSafe ||
+      mode === 'lift'
+    ) {
+      return;
+    }
+    if (mode === 'walk') {
+      const { pos, yaw } = foot.walker;
+      if (world.lodge.floorAt(pos.x, pos.z) !== null) {
+        return; // nobody skis in there
+      }
+      foot.stop();
+      this.steppedIn();
+      hero.yaw = yaw;
+      this.wasKnocked = true;
+    }
+    hero.vel.x += x;
+    hero.vel.z += z;
+    hero.crash(why);
+  }
   /** Takes them off, on the spot. */
   private stepOut() {
     const { hero } = this;
+    this.wasKnocked = false;
     const { yaw } = hero;
     this.mode = 'walk';
     hero.stand(hero.pos.clone(), yaw);
@@ -372,6 +418,7 @@ export class Game {
   }
   /** Puts someone down on foot. */
   private onFoot(at: THREE.Vector3, yaw: number) {
+    this.wasKnocked = false;
     this.mode = 'walk';
     this.hero.reset(-at.z, at.x); // nobody walks off in the middle of a fall
     this.hero.frozen = true;
@@ -596,9 +643,10 @@ export class Game {
       this.confetti.update(dt);
       world.props.update(dt, view.cam.position);
       world.lodge.someoneAtDoor =
-        this.mode === 'walk' && hero.pos.distanceTo(world.lodge.doorway) < DOOR_REACH;
+        (this.mode === 'walk' && hero.pos.distanceTo(world.lodge.doorway) < DOOR_REACH) ||
+        this.multiplayer.nearDoor(DOOR_REACH);
       world.lodge.update(dt, beat, view.cam.position);
-      this.crowd.update(dt, U.uBeat.value, view.cam.position, hero.pos);
+      this.crowd.update(dt, U.uBeat.value, view.cam.position, hero.pos, this.multiplayer.connected);
     }
     const skiing = state === 'hud' && this.mode === 'ski';
     hero.model.gogglesUp = !skiing || this.finished > 0.6;
@@ -621,6 +669,11 @@ export class Game {
       },
       dt,
     );
+    const onMountain =
+      state === 'hud' ||
+      state === 'pause' ||
+      ((state === 'map' || state === 'gear') && this.cameFrom === 'hud');
+    this.multiplayer.tick(dt, this.gear, onMountain);
     world.show(view.cam);
     const visible = this.skiers.filter((skier) => skier.model.root.visible);
     for (const { model } of visible) {
@@ -679,20 +732,33 @@ export class Game {
     if (mode === 'ski') {
       this.tickSkis(dt, beat);
     } else if (mode === 'walk') {
-      const isOnSkis = this.foot.tick(dt, controls, world, this.crowd, view.cam, () => this.sound.thump(0.3));
+      const isOnSkis = this.foot.tick(
+        dt,
+        controls,
+        world,
+        this.crowd,
+        view.cam,
+        () => this.sound.thump(0.3),
+        (p, radius) => this.multiplayer.push(p, radius),
+      );
       hero.pos.copy(this.foot.walker.pos);
       if (isOnSkis) {
         this.steppedIn();
       }
     } else {
+      this.lift.seat = this.multiplayer.seat;
       const isOff = this.lift.tick(dt, controls.lookWithKeys(dt), this.time, view.cam);
       hero.pos.copy(this.lift.pos);
       if (isOff) {
         this.leaveLift();
       }
     }
-    this.friends.accompany(hero.pos);
-    this.moveFriends(dt);
+    if (this.multiplayer.connected) {
+      this.friends.hide();
+    } else {
+      this.friends.accompany(hero.pos);
+      this.moveFriends(dt);
+    }
 
     ui.youAreHere(hero.pos.x, hero.s);
     ui.prompt(this.actions(), view.cam);
@@ -724,6 +790,7 @@ export class Game {
     this.heroClock.run(dt, () => {
       hero.step(STEP, input);
       const near = collide(this.world, hero);
+      this.multiplayer.collide(hero, STEP);
       if (run && !this.finished && !hero.frozen) {
         run.update(STEP);
         run.shave(near);
@@ -765,7 +832,7 @@ export class Game {
     if (this.count <= 0) {
       return;
     }
-    this.count = this.count - dt;
+    this.count = this.startAt === undefined ? this.count - dt : (this.startAt - performance.now()) / 1000;
     this.ui.count(this.count > 0 ? String(Math.min(3, Math.ceil(this.count / 0.85))) : '');
     if (this.count <= 0) {
       this.hero.frozen = false;

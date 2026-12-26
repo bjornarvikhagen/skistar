@@ -8,6 +8,15 @@ another run on the way, take the lift back up for the view, or take your skis of
     npm install
     npm run dev
 
+## Multiplayer
+
+Run `npm run multiplayer` on one computer. Everyone on the same Wi-Fi opens the **Network** address it prints.
+Choose **Multiplayer → Create room** and share the invite or six-character code. Up to four people can ride together.
+Pick a run or the lodge and click **Start together** when everyone is in the room.
+
+Open the room again from pause to regroup. **Play freely** keeps you connected while you choose your own route.
+See [multiplayer/README.md](multiplayer/README.md) for hosting and testing.
+
 ## Your song
 
 Any audio file in this folder or in `music/` plays automatically (`music/` wins). You can also drop one onto the

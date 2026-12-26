@@ -34,7 +34,7 @@ export class Walker {
   /** metres per second over the ground */
   speed = 0;
 
-  private velocity = new THREE.Vector3();
+  readonly velocity = new THREE.Vector3();
   private place_: Place | null = null;
   private before = new THREE.Vector3();
   private upright = new THREE.Quaternion();

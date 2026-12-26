@@ -158,7 +158,7 @@ export class Crowd {
     }
   }
 
-  update(dt: number, beat: number, cam: THREE.Vector3, player: THREE.Vector3) {
+  update(dt: number, beat: number, cam: THREE.Vector3, player: THREE.Vector3, reserveChairs = false) {
     const { world, talking } = this;
     if (talking) {
       talking.left -= dt;
@@ -181,7 +181,7 @@ export class Crowd {
     for (const { person, chair, seat } of this.riders) {
       const { lift } = world.props;
       const left = lift.untilLeaving(chair);
-      const isUp = left > 0 && left < lift.rideTime;
+      const isUp = !reserveChairs && left > 0 && left < lift.rideTime;
       person.model.root.visible = isUp;
       if (isUp) {
         onChair(lift.where(chair, this.chair), seat, this.at, this.turn);

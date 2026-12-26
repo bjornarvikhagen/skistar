@@ -9,6 +9,7 @@ import {
 } from 'node:fs';
 import { basename, join } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
+import { attachMultiplayer } from './multiplayer/server.ts';
 
 const AUDIO: Record<string, string> = {
   mp3: 'audio/mpeg',
@@ -72,8 +73,20 @@ function localMusic(): Plugin {
     },
   };
 }
+const multiplayer: Plugin = {
+  name: 'multiplayer',
+  configureServer({ httpServer }) {
+    if (httpServer) {
+      attachMultiplayer(httpServer);
+    }
+  },
+  configurePreviewServer({ httpServer }) {
+    attachMultiplayer(httpServer);
+  },
+};
+
 export default defineConfig({
   base: './',
-  plugins: [localMusic()],
+  plugins: [localMusic(), multiplayer],
   build: { target: 'es2022', chunkSizeWarningLimit: 1500 },
 });

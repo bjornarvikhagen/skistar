@@ -77,6 +77,7 @@ export class OnFoot {
     crowd: Crowd,
     cam: THREE.PerspectiveCamera,
     click: () => void,
+    push?: (p: THREE.Vector3, radius: number) => void,
   ) {
     const { walker, camera, isChanging } = this;
     const { x, ahead, run } = isChanging ? { x: 0, ahead: 0, run: false } : controls.walk();
@@ -92,6 +93,7 @@ export class OnFoot {
         push: (p, radius) => {
           if (!isChanging) {
             crowd.push(p, radius);
+            push?.(p, radius);
             world.push(p, radius);
           }
         },
