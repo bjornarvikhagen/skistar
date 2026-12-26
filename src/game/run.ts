@@ -1,12 +1,17 @@
 import * as THREE from 'three';
 import { clamp } from '../math';
 import type { Landing, Skier } from '../skier/skier';
+import type { Piste } from '../world/mountain';
+import { LENGTH } from '../world/pistes';
+import type { Near } from './collisions';
 import type { World } from './world';
 
 export interface RunEvents {
   pop(title: string, detail?: string, style?: '' | 's' | 'great' | 'bad'): void;
   clap(times: number): void;
   confetti(at: THREE.Vector3, vel: THREE.Vector3, pieces: number): void;
+  /** the skier went over to another run */
+  enter(piste: Piste): void;
 }
 
 const SPINS = ['', '180', '360', '540', '720', '900', '1080', '1260', '1440'];
@@ -18,7 +23,14 @@ const QUALITY = {
 };
 const nameFrom = (names: string[], n: number) => names[Math.min(n, names.length - 1)];
 
-/** One trip down. Tricks, gates and close shaves score and build flow; flow multiplies the score. */
+/** seconds on another run before it counts as a change */
+const SETTLE = 0.8;
+/** metres from something that is a close shave */
+const CLOSE = 1.28;
+/** metres beside a run where its gates still count as missed */
+const NEARBY = 8;
+
+/** One trip down, on whichever runs the skier likes. Tricks, gates and close shaves score and build flow; flow multiplies the score. */
 export class Run {
   score = 0;
   /** 0 to 1 */
@@ -27,7 +39,12 @@ export class Run {
   private time = 0;
   private gatesHit = 0;
   private gatesInARow = 0;
-  private nextGate = 0;
+  /** for every run, the next gate the skier comes to */
+  private nextGates: number[];
+  /** metres skied on every run */
+  private metres: number[];
+  private now: Piste;
+  private elsewhere = 0;
   private closeShaves = 0;
   private alreadyShaved = new Set<object>();
   private topSpeed = 0;
@@ -38,7 +55,20 @@ export class Run {
     private world: World,
     private skier: Skier,
     private on: RunEvents,
-  ) {}
+  ) {
+    const { pistes } = world.mountain;
+    this.now = world.mountain.nearest(skier.pos.x, skier.s);
+    this.nextGates = pistes.map(({ gates }) => {
+      const next = gates.findIndex((gate) => gate.s > skier.s);
+      return next < 0 ? gates.length : next;
+    });
+    this.metres = pistes.map(() => 0);
+  }
+
+  /** The run this trip counts for: the one it spent most of its way on. */
+  get piste() {
+    return this.world.mountain.pistes[this.metres.indexOf(Math.max(...this.metres))];
+  }
 
   get mult() {
     return 1 + Math.floor(this.flow * 7.99 * 0.88);
@@ -110,68 +140,68 @@ export class Run {
         this.flow = Math.min(1, this.flow + dt * 0.018);
       }
     }
+    this.follow(dt);
     this.checkGates();
     if (skier.crashed || skier.frozen) {
       return;
     }
-    this.checkObstacles();
-    if (skier.s > this.world.track.def.length) {
+    if (skier.s > LENGTH) {
       this.done = true;
     }
   }
 
+  /** Notices when the skier goes over to another run. */
+  private follow(dt: number) {
+    const { mountain } = this.world;
+    const { pos, s, speed } = this.skier;
+    const nearest = mountain.nearest(pos.x, s);
+    this.metres[nearest.index] += speed * dt;
+    const isOn = Math.abs(pos.x - nearest.centre(s)) < nearest.half(s);
+    this.elsewhere = nearest !== this.now && isOn ? this.elsewhere + dt : 0;
+    if (this.elsewhere > SETTLE && s < LENGTH - 120) {
+      this.now = nearest;
+      this.elsewhere = 0;
+      this.on.enter(nearest);
+    }
+  }
+
   private checkGates() {
-    const { track, props } = this.world;
+    const { mountain, props } = this.world;
     const { pos, vel, s, crashed } = this.skier;
-    for (; track.gates[this.nextGate]?.s < s; this.nextGate++) {
-      const gate = track.gates[this.nextGate];
-      const between = Math.abs(pos.x - gate.x) < gate.gap / 2;
-      const lowEnough = pos.y - track.ground(pos.x, s) < 3;
-      if (!between || !lowEnough || crashed) {
-        this.gatesInARow = 0;
-        continue;
-      }
-      props.gates.wave(this.nextGate);
-      this.gatesHit++;
-      this.gatesInARow++;
-      const scored = this.add(70 + Math.min(this.gatesInARow, 10) * 10, 0.05);
-      this.on.clap(1);
-      this.on.pop(`+${scored}`, '', 's');
-      const y = track.ground(gate.x, gate.s) + 1.7;
-      for (const side of [-1, 1]) {
-        this.on.confetti(new THREE.Vector3(gate.x + (side * gate.gap) / 2, y, -gate.s), vel, 16);
-      }
-    }
-  }
-
-  private checkObstacles() {
-    const { pos } = this.skier;
-    this.world.forest.around(pos.z, (tree, radius) => {
-      if (pos.y <= tree.y + tree.height * 0.8) {
-        this.checkObstacle(tree, radius + 0.22, radius + 1.5, 'Hugged a tree');
-      }
-    });
-    for (const thing of this.world.props.obstacles) {
-      if (Math.abs(thing.z - pos.z) <= 9 && pos.y <= thing.top) {
-        this.checkObstacle(thing, thing.r * 0.86 + 0.15, thing.r + 1.3, thing.hitBy);
+    for (const piste of mountain.pistes) {
+      const { gates, index } = piste;
+      for (; gates[this.nextGates[index]]?.s < s; this.nextGates[index]++) {
+        const gate = gates[this.nextGates[index]];
+        const between = Math.abs(pos.x - gate.x) < gate.gap / 2;
+        const lowEnough = pos.y - mountain.ground(pos.x, s) < 3;
+        if (!between || !lowEnough || crashed) {
+          if (Math.abs(pos.x - piste.centre(s)) < piste.half(s) + NEARBY) {
+            this.gatesInARow = 0;
+          }
+          continue;
+        }
+        props.gates.wave(gate);
+        this.gatesHit++;
+        this.gatesInARow++;
+        const scored = this.add(70 + Math.min(this.gatesInARow, 10) * 10, 0.05);
+        this.on.clap(1);
+        this.on.pop(`+${scored}`, '', 's');
+        const y = mountain.ground(gate.x, gate.s) + 1.7;
+        for (const side of [-1, 1]) {
+          this.on.confetti(new THREE.Vector3(gate.x + (side * gate.gap) / 2, y, -gate.s), vel, 16);
+        }
       }
     }
   }
 
-  private checkObstacle(
-    thing: { x: number; z: number },
-    hitRadius: number,
-    closeRadius: number,
-    why: string,
-  ) {
-    const { pos, speed } = this.skier;
-    const distance = Math.hypot(pos.x - thing.x, pos.z - thing.z);
-    if (distance < hitRadius) {
-      this.skier.crash(why, thing);
-    } else if (distance < closeRadius && speed > 11 && !this.alreadyShaved.has(thing)) {
-      this.alreadyShaved.add(thing);
-      this.closeShaves++;
-      this.on.pop('Close!', `+${this.add(110, 0.045)}`, 's');
+  /** Points for getting close to things without touching them. */
+  shave(near: Near[]) {
+    for (const { thing, gap } of near) {
+      if (gap < CLOSE && this.skier.speed > 11 && !this.alreadyShaved.has(thing)) {
+        this.alreadyShaved.add(thing);
+        this.closeShaves++;
+        this.on.pop('Close!', `+${this.add(110, 0.045)}`, 's');
+      }
     }
   }
 
@@ -181,7 +211,7 @@ export class Run {
     const seconds = String(Math.floor(this.time % 60)).padStart(2, '0');
     return [
       ['Best trick', points ? `${name}, ${points.toLocaleString('en')}` : name],
-      ['Gates', `${this.gatesHit} of ${this.world.track.gates.length}`],
+      ['Gates', `${this.gatesHit} of ${this.piste.gates.length}`],
       ['Close shaves', String(this.closeShaves)],
       ['Longest air', `${this.longestAir.toFixed(1)} s`],
       ['Top speed', `${Math.round(this.topSpeed * 3.6)} km/h`],

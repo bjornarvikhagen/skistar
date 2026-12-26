@@ -23,19 +23,20 @@ export const KINDS = [
 export const NEAR_UNTIL = 24;
 export const FAR_FROM = 33;
 
-/** Which stretch of the track something is in. */
-export const bucketOf = (z: number, length: number) => Math.floor(-z / length);
+/** Which square of a map with squares this big a place is in. */
+export const keyOf = (x: number, z: number, size: number) =>
+  Math.floor(-z / size) * 4096 + Math.floor(x / size) + 2048;
 
-export function bucketBy(trees: Tree[], length: number) {
-  const buckets = new Map<number, Tree[]>();
+export function groupTrees(trees: Tree[], size: number) {
+  const groups = new Map<number, Tree[]>();
   for (const tree of trees) {
-    const key = bucketOf(tree.z, length);
-    const bucket = buckets.get(key);
-    if (bucket) {
-      bucket.push(tree);
+    const key = keyOf(tree.x, tree.z, size);
+    const group = groups.get(key);
+    if (group) {
+      group.push(tree);
     } else {
-      buckets.set(key, [tree]);
+      groups.set(key, [tree]);
     }
   }
-  return buckets;
+  return groups;
 }

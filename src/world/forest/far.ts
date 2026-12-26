@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { patch, tex, U } from '../../gfx';
-import { bucketBy, FAR_FROM, KINDS, NEAR_UNTIL, type Tree } from './tree';
+import { FAR_FROM, groupTrees, KINDS, NEAR_UNTIL, type Tree } from './tree';
 
-/** metres of track in one group; groups off screen are skipped */
-const GROUP_LENGTH = 80;
+/** size in metres of the squares the trees are drawn in; squares off screen are skipped */
+const SQUARE = 96;
 
 /** Shared by the visible picture and its shadow: which of the 8 photographed sides faces the viewer. */
 const CARD = /* glsl */ `
@@ -21,7 +21,7 @@ export function makeFarTrees(trees: Tree[]) {
   const group = new THREE.Group();
   const { material, depth } = pictureMaterials();
   const quad = new THREE.PlaneGeometry(1, 1);
-  for (const list of bucketBy(trees, GROUP_LENGTH).values()) {
+  for (const list of groupTrees(trees, SQUARE).values()) {
     const mesh = new THREE.Mesh(pictureGeometry(list, quad), material);
     mesh.castShadow = true;
     mesh.customDepthMaterial = depth;

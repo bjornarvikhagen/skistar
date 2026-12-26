@@ -3,6 +3,7 @@ import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { patch } from '../../gfx';
 import { lighter } from '../lighter';
 import { rng } from '../noise';
+import { LENGTH } from '../pistes';
 import type { Site } from './site';
 
 /** The models in `rocks.glb`: boulders beside the piste, and rock faces further out. */
@@ -70,17 +71,16 @@ export class Rocks {
 
 /** Decides where the rocks go. Returns a list for each model. */
 function placeRocks(site: Site) {
-  const { track } = site;
-  const { def } = track;
-  const random = rng(def.seed + 7);
+  const { mountain } = site;
+  let random = rng(0);
   const placed: THREE.Matrix4[][] = MODELS.map(() => []);
 
   /** `sink` is how much of its size is buried. */
   const put = (model: number, x: number, s: number, size: number, sink: number) => {
     const isFace = model >= BOULDERS.length;
-    const y = track.ground(x, s) - sink * size;
+    const y = mountain.ground(x, s) - sink * size;
     const tiltX = (random() - 0.5) * 0.4;
-    const towardsPiste = x < track.centre(s) ? Math.PI / 2 : -Math.PI / 2;
+    const towardsPiste = x < mountain.middle(x, s) ? Math.PI / 2 : -Math.PI / 2;
     const turn = isFace ? towardsPiste + (random() - 0.5) * 0.8 : random() * 6.28;
     const tiltZ = (random() - 0.5) * 0.4;
     placed[model].push(
@@ -95,32 +95,47 @@ function placeRocks(site: Site) {
     site.shade(x, s, (isFace ? 5 : 1) * size, r);
   };
 
-  for (let s = 60; s < def.length + 60; s += 13) {
-    if (random() > 0.42 * def.rocks) {
-      continue;
-    }
-    const side = random() < 0.5 ? -1 : 1;
-    const out = 2.5 + random() * random() * 34;
-    const x = track.centre(s) + side * (track.half(s) + out);
-    const model = Math.floor(random() * BOULDERS.length);
-    const size = 0.7 + random() * 1.3;
-    put(model, x, s, size, 0.12);
-    if (random() < 0.5) {
-      // a smaller one next to it
+  mountain.pistes.forEach((piste, i) => {
+    const { def } = piste;
+    random = rng(def.seed + 7);
+    /** Rocks don't lie on another run, under the lift or in the village. */
+    const isFree = (x: number, s: number, room: number) =>
+      mountain.edgeAt(x, s) > room && mountain.fromLift(x, s) > 9 && s < LENGTH - 30;
+
+    for (let s = 90; s < LENGTH - 40; s += 13) {
+      if (random() > 0.42 * def.rocks) {
+        continue;
+      }
+      const side = random() < 0.5 ? -1 : 1;
+      const out = 2.5 + random() * random() * 34;
+      const x = piste.centre(s) + side * (piste.half(s) + out);
+      const model = Math.floor(random() * BOULDERS.length);
+      const size = 0.7 + random() * 1.3;
+      const hasNeighbour = random() < 0.5;
       const other = Math.floor(random() * BOULDERS.length);
       const otherX = x + (random() - 0.5) * 4 + side * 1.5;
-      put(other, otherX, s + (random() - 0.5) * 4, size * 0.55, 0.1);
+      const otherS = s + (random() - 0.5) * 4;
+      if (isFree(x, s, 2)) {
+        put(model, x, s, size, 0.12);
+      }
+      if (hasNeighbour && isFree(otherX, otherS, 1.5)) {
+        put(other, otherX, otherS, size * 0.55, 0.1);
+      }
     }
-  }
-  for (let s = 150; s < def.length - 40; s += 74) {
-    if (random() > 0.5 * def.rocks) {
-      continue;
+    for (let s = 150; s < LENGTH - 60; s += 74) {
+      if (random() > 0.5 * def.rocks) {
+        continue;
+      }
+      // rock faces belong on the steep side: up towards the ridge, or in the woods between the runs
+      const side = i === 0 ? 1 : random() < 0.75 ? 1 : -1;
+      const x = piste.centre(s) + side * (piste.half(s) + 15 + random() * 16);
+      const model = BOULDERS.length + Math.floor(random() * FACES.length);
+      const size = 0.7 + random() * 0.8;
+      if (isFree(x, s, 11)) {
+        put(model, x, s, size, 1.1);
+      }
     }
-    const leftIsSteeper = def.sides[0] > def.sides[1];
-    const side = leftIsSteeper || random() < 0.25 ? -1 : 1;
-    const model = BOULDERS.length + Math.floor(random() * FACES.length);
-    put(model, track.centre(s) + side * (track.half(s) + 15 + random() * 16), s, 0.7 + random() * 0.8, 1.1);
-  }
+  });
 
   return placed;
 }

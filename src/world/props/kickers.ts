@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { patch, tex } from '../../gfx';
-import type { Jump } from '../track';
+import type { Jump } from '../mountain';
 import { addPennant } from './flags';
 import { COLOURS, type Site } from './site';
 
@@ -10,7 +10,7 @@ const ROWS = 44;
 /** The jumps: groomed on top with blue dye along the edges, shovelled snow on the sides. */
 export function addKickers(site: Site) {
   const material = kickerMaterial();
-  for (const jump of site.track.jumps) {
+  for (const jump of site.mountain.jumps) {
     site.add(new THREE.Mesh(kickerGeometry(site, jump), material));
     for (const side of [-1, 1]) {
       const x = jump.x + side * (jump.w / 2 + 0.7);
@@ -19,14 +19,14 @@ export function addKickers(site: Site) {
   }
 }
 
-function kickerGeometry({ track }: Site, jump: Jump) {
+function kickerGeometry({ mountain }: Site, jump: Jump) {
   const position: number[] = [];
   const normal: number[] = [];
   /** -1 to 1 across, 0 to 1 along, and 1 on the riding surface or 0 on the sides */
   const place: number[] = [];
   const index: number[] = [];
   const heightAt = (x: number, along: number) =>
-    track.ground(x, jump.s - jump.len + along * jump.len) + jump.h * along ** 2.1;
+    mountain.ground(x, jump.s - jump.len + along * jump.len) + jump.h * along ** 2.1;
 
   // the riding surface, a finger above the snow
   for (let row = 0; row <= ROWS; row++) {
@@ -37,8 +37,8 @@ function kickerGeometry({ track }: Site, jump: Jump) {
       const x = jump.x + (column / COLUMNS - 0.5) * jump.w;
       position.push(x, heightAt(x, along) + 0.015 * Math.min(1, row / 4), -s);
       const e = 0.2;
-      const dx = (track.ground(x + e, s) - track.ground(x - e, s)) / (2 * e);
-      const ds = (track.ground(x, s + e) - track.ground(x, s - e)) / (2 * e) + steepness;
+      const dx = (mountain.ground(x + e, s) - mountain.ground(x - e, s)) / (2 * e);
+      const ds = (mountain.ground(x, s + e) - mountain.ground(x, s - e)) / (2 * e) + steepness;
       normal.push(...new THREE.Vector3(-dx, 1, ds).normalize());
       place.push((column / COLUMNS) * 2 - 1, along, 1);
       if (row < ROWS && column < COLUMNS) {
@@ -63,7 +63,7 @@ function kickerGeometry({ track }: Site, jump: Jump) {
       const footX = x + outX * 0.55;
       const footS = s - outZ * 0.55;
       position.push(x, heightAt(x, along) + 0.015, -s);
-      position.push(footX, track.ground(footX, footS) - 0.2, -footS);
+      position.push(footX, mountain.ground(footX, footS) - 0.2, -footS);
       for (let k = 0; k < 2; k++) {
         normal.push(outX * 0.85, 0.5, outZ * 0.85);
         place.push(0, 0, 0);

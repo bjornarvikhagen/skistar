@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { U } from '../gfx';
-import type { Ground } from './track';
+import type { Ground } from './mountain';
 
 /** marks per ski before the oldest is used again */
 const MARKS = 1500;

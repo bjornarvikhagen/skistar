@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { patch, tex } from '../../gfx';
+import type { Mountain } from '../mountain';
 import type { Terrain } from '../terrain';
-import type { Track } from '../track';
 
 /** Red, yellow and blue: small, medium and big jumps, and the gates in turn. */
 export const COLOURS = ['#f4553a', '#ffc22e', '#2f9fd6'];
@@ -40,9 +40,8 @@ export class Site {
   });
 
   constructor(
-    readonly track: Track,
+    readonly mountain: Mountain,
     private terrain: Terrain,
-    private toSun: THREE.Vector3,
   ) {}
 
   /** Adds something that casts and receives shadows. */
@@ -57,17 +56,11 @@ export class Site {
 
   /** The point on the snow at x, s, or `above` it. */
   spot(x: number, s: number, above = 0) {
-    return new THREE.Vector3(x, this.track.ground(x, s) + above, -s);
+    return new THREE.Vector3(x, this.mountain.ground(x, s) + above, -s);
   }
 
   /** Paints the soft shadow that is seen from far away. */
   shade(x: number, s: number, height: number, radius: number) {
-    this.terrain.shade(x, s, height, radius, this.toSun);
-  }
-
-  /** The side of the piste with the better view: -1 left, 1 right. */
-  get openSide() {
-    const [left, right] = this.track.def.sides;
-    return left < right ? -1 : 1;
+    this.terrain.addShade(x, s, height, radius);
   }
 }

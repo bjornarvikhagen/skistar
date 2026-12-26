@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { clamp } from '../math';
 import type { Skier } from '../skier/skier';
+import type { Slope } from '../world/mountain';
 import { GRAIN, POWDER, Spray } from '../world/spray';
-import type { Track } from '../world/track';
 import { Trails } from '../world/trails';
 
 /** A random number around zero, half a unit either way. */
@@ -16,12 +16,11 @@ export class SnowEffects {
   readonly trails = new Trails();
 
   /** Call once a frame for each skier. */
-  plough(skier: Skier, track: Track, dt: number, leavesTracks: boolean) {
+  plough(skier: Skier, track: Slope, dt: number, leavesTracks: boolean) {
     const { speed, model } = skier;
     const turn = model.root.quaternion;
     const touching = skier.grounded && !skier.crashed && speed >= 0.4;
-    const offPiste = Math.max(0, Math.abs(skier.pos.x - track.centre(skier.s)) - track.half(skier.s));
-    const deep = clamp(offPiste / 5, 0, 1);
+    const deep = clamp(track.deep(skier.pos.x, skier.s) / 5, 0, 1);
     const edge = Math.abs(skier.edge);
     model.feet.forEach((foot, i) => {
       const at = foot.clone().applyQuaternion(turn).add(skier.pos);

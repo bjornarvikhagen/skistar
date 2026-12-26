@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { clamp } from '../math';
-import type { Slope } from '../world/track';
+import type { Slope } from '../world/mountain';
 
 /** Joints that carry the falling body, in the order the arrays use. Left and right are always next to each other. */
 export const JOINTS = [
@@ -33,8 +33,14 @@ const SUBSTEP = 1 / 240;
 const ROUNDS = 7;
 const TOP_SPEED = 30;
 
-/** Calls `visit` for every tree, rock and wall near `z`: upright cylinders. */
-export type Solids = (z: number, visit: (x: number, z: number, radius: number, top: number) => void) => void;
+/** Moves a point out of anything with walls. Returns whether it was inside. */
+export type Walls = (p: THREE.Vector3, radius: number) => boolean;
+/** Calls `visit` for every tree, rock and tower near a place: upright cylinders. */
+export type Solids = (
+  x: number,
+  z: number,
+  visit: (x: number, z: number, radius: number, top: number) => void,
+) => void;
 
 interface LooseSki {
   pos: THREE.Vector3;
@@ -77,6 +83,7 @@ export class Ragdoll {
   private bones: { a: number; b: number; length: number }[] = [];
   /** pairs of joints that can't come closer or further apart than this */
   private limits: { a: number; b: number; min: number; max: number }[] = [];
+  private walls?: Walls;
   private obstacles: { x: number; z: number; r: number; top: number }[] = [];
 
   constructor(bind: THREE.Vector3[]) {
@@ -137,7 +144,8 @@ export class Ragdoll {
     this.obstacles = [];
   }
 
-  step(dt: number, track: Slope, solids?: Solids) {
+  step(dt: number, track: Slope, solids?: Solids, walls?: Walls) {
+    this.walls = walls;
     this.time += dt;
     this.hit = 0;
     if (this.steps++ % 8 === 0) {
@@ -159,13 +167,14 @@ export class Ragdoll {
     this.calm = this.vel.length() < 1.3 ? this.calm + dt : 0;
     for (const ski of this.skis) {
       slideSki(ski, dt, track);
+      this.hitWall(ski);
     }
   }
 
   private findObstacles(solids?: Solids) {
     const waist = this.p[J.waist];
     this.obstacles = [];
-    solids?.(waist.z, (x, z, r, top) => {
+    solids?.(waist.x, waist.z, (x, z, r, top) => {
       if (Math.hypot(x - waist.x, z - waist.z) < r + 3.5) {
         this.obstacles.push({ x, z, r, top });
       }
@@ -181,6 +190,7 @@ export class Ragdoll {
     }
     for (let i = 0; i < this.p.length; i++) {
       this.hitObstacles(i);
+      this.hitWalls(i);
       this.hitSnow(i, track);
     }
   }
@@ -293,6 +303,25 @@ export class Ragdoll {
     }
   }
 
+  /** A loose ski bounces off a house. */
+  private hitWall({ pos, vel }: LooseSki) {
+    tmp.copy(pos);
+    if (this.walls?.(pos, 0.3)) {
+      normal.copy(pos).sub(tmp).setY(0).normalize();
+      vel.addScaledVector(normal, -1.3 * Math.min(0, vel.dot(normal)));
+    }
+  }
+
+  /** The house pushes back like a tree does, but it has corners. */
+  private hitWalls(i: number) {
+    const p = this.p[i];
+    tmp.copy(p);
+    if (this.walls?.(p, RADIUS[i])) {
+      normal.copy(p).sub(tmp).setY(0).normalize();
+      this.bounce(i);
+    }
+  }
+
   private hitObstacles(i: number) {
     const p = this.p[i];
     for (const { x, z, r, top } of this.obstacles) {
@@ -303,12 +332,17 @@ export class Ragdoll {
       }
       normal.set((p.x - x) / distance, 0, (p.z - z) / distance);
       p.addScaledVector(normal, deep);
-      const motion = tmp.copy(p).sub(this.before[i]);
-      const into = motion.dot(normal);
-      motion.addScaledVector(normal, -into).multiplyScalar(0.93);
-      this.before[i].copy(p).sub(motion);
-      this.hit = Math.max(this.hit, Math.abs(into) / SUBSTEP);
+      this.bounce(i);
     }
+  }
+
+  /** Takes away the speed a joint has into `normal`. */
+  private bounce(i: number) {
+    const motion = tmp.copy(this.p[i]).sub(this.before[i]);
+    const into = motion.dot(normal);
+    motion.addScaledVector(normal, -into).multiplyScalar(0.93);
+    this.before[i].copy(this.p[i]).sub(motion);
+    this.hit = Math.max(this.hit, Math.abs(into) / SUBSTEP);
   }
 
   private hitSnow(i: number, track: Slope) {

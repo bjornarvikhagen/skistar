@@ -1,71 +1,54 @@
 import type * as THREE from 'three';
-import { TRACKS } from '../world/track';
+import type { SkyKey } from '../world/looks';
+import type { Mountain } from '../world/mountain';
 import { type Models, World } from './world';
 
 export interface TravelEvents {
   /** draws the curtain and shows how far loading has come, 0 to 1 */
   curtain(progress: number): Promise<unknown>;
   reveal(): void;
-  /** a new track is ready, just before the curtain opens */
-  loaded(world: World): void;
+  /** the sky is new, just before the curtain opens */
+  lit(world: World): void;
 }
 
 /**
- * Loads tracks behind a curtain. If the player changes their mind on the way, the newest request wins.
- * `arrive` runs behind the curtain when the track is there.
+ * Goes to another place or time of day behind a curtain. If the player changes their mind on the way, the newest
+ * request wins.
  */
 export class Travel {
   world?: World;
   busy = true;
-  private current = -1;
-  private trip = 0;
-  private arrive?: () => void;
+  private sky: SkyKey = 'day';
+  private arrive = () => {};
 
-  constructor(
-    private renderer: THREE.WebGLRenderer,
-    private models: Models,
-    private on: TravelEvents,
-  ) {}
+  constructor(private on: TravelEvents) {}
 
-  /** Goes to a track. Does nothing but `arrive` if we are already there. */
-  async show(index: number, arrive: () => void) {
-    if (index === this.current && !this.busy) {
-      arrive();
-      return;
-    }
-    const trip = ++this.trip;
-    this.busy = true;
-    this.current = index;
+  /** Builds the mountain. Happens once. */
+  async load(mountain: Mountain, renderer: THREE.WebGLRenderer, models: Models, arrive: () => void) {
     this.arrive = arrive;
-    await this.on.curtain(0.15);
-    if (trip !== this.trip) {
-      return;
-    }
-    this.world?.dispose();
-    const world = await World.make(TRACKS[index], this.renderer, this.models, (p) => void this.on.curtain(p));
-    if (trip !== this.trip) {
-      world.dispose();
-      return;
-    }
-    this.world = world;
-    this.on.loaded(world);
+    this.world = await World.make(mountain, renderer, models, this.sky, (p) => void this.on.curtain(p));
+    this.on.lit(this.world);
     this.arrive();
     this.busy = false;
     this.on.reveal();
   }
 
-  /** Goes to a track and always draws the curtain, also to start the same track over. */
-  async enter(index: number, arrive: () => void) {
-    if (index !== this.current) {
-      await this.show(index, arrive);
-    } else if (this.busy) {
-      this.arrive = arrive; // already on the way there
-    } else {
-      this.busy = true;
-      await this.on.curtain(1);
-      arrive();
-      this.busy = false;
-      this.on.reveal();
+  /** Closes the curtain, changes the time of day if asked, does `arrive`, and opens it again. */
+  async go(arrive: () => void, sky = this.sky) {
+    this.arrive = arrive;
+    this.sky = sky;
+    if (this.busy) {
+      return; // already on the way: it goes here instead
     }
+    this.busy = true;
+    const world = this.world!;
+    await this.on.curtain(sky === world.sky ? 1 : 0.4);
+    while (world.sky !== this.sky) {
+      await world.setSky(this.sky);
+      this.on.lit(world);
+    }
+    this.arrive();
+    this.busy = false;
+    this.on.reveal();
   }
 }

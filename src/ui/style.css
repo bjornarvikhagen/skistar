@@ -243,7 +243,7 @@ kbd {
   gap: 12px;
 }
 .run .start {
-  margin-right: 92px;
+  margin-right: 112px;
   background: var(--ink);
   color: var(--cream);
   white-space: nowrap;
@@ -391,8 +391,8 @@ kbd {
 #route {
   left: clamp(18px, 3vw, 46px);
   top: clamp(14px, 3vh, 34px);
-  height: 34vh;
-  width: 70px;
+  height: 38vh;
+  width: auto;
   overflow: visible;
   filter: drop-shadow(0 1px 6px rgb(18 48 74 / 0.4));
 }
@@ -444,26 +444,37 @@ kbd {
     font-stretch: 108%;
   }
 }
-#help {
-  left: 50%;
-  bottom: 5vh;
-  transform: translateX(-50%);
-  background: var(--cream);
-  color: var(--ink);
+/* what you can do, in the same lettering as the score */
+#hint,
+#prompt button,
+#says {
+  font:
+    800 22px / 1.25 "Anybody Variable",
+    system-ui;
+  font-stretch: 92%;
+  color: var(--cream);
+  -webkit-text-stroke: 5px rgb(18 48 74 / 0.62);
+  paint-order: stroke fill;
   text-shadow: none;
-  border-radius: 22px;
-  padding: 15px 24px;
-  display: flex;
-  gap: 10px 22px;
-  flex-wrap: wrap;
-  justify-content: center;
-  width: max-content;
-  max-width: 92vw;
-  transition: opacity 0.6s;
-  font-size: 16px;
 }
-#help.off {
-  opacity: 0;
+#hint b,
+#prompt b,
+#says b {
+  font-weight: 900;
+  font-stretch: 118%;
+  color: var(--sun);
+  margin-right: 5px;
+}
+#hint {
+  left: 0;
+  right: 0;
+  bottom: calc(clamp(18px, 5vh, 54px) + 46px);
+  display: flex;
+  justify-content: center;
+  gap: 34px;
+}
+#hint span {
+  animation: rise 0.3s ease-out;
 }
 #count {
   inset: 0;
@@ -471,6 +482,108 @@ kbd {
   place-items: center;
   font-size: min(38vh, 34vw);
   color: var(--cream);
+}
+
+#hud:not(.scoring) #score,
+#hud:not(.moving) #speed {
+  opacity: 0;
+}
+#score,
+#speed {
+  transition: opacity 0.4s;
+}
+#prompt {
+  inset: 0;
+}
+#prompt button {
+  pointer-events: auto;
+  position: absolute;
+  padding: 8px 12px;
+  white-space: nowrap;
+  animation: rise 0.28s ease-out;
+}
+#prompt button.pinned {
+  left: 0;
+  top: 0;
+  font-size: 26px;
+}
+/* the others stand side by side below */
+#prompt button:not(.pinned) {
+  position: static;
+}
+#prompt {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 26px;
+  padding-bottom: clamp(18px, 5vh, 54px);
+}
+#hud #prompt button:hover {
+  color: #fff;
+}
+@keyframes rise {
+  from {
+    transform: translateY(14px);
+    opacity: 0;
+  }
+}
+#says {
+  left: 0;
+  top: 0;
+  width: max-content;
+  max-width: min(460px, 80vw);
+  margin-top: -44px;
+  text-align: center;
+  text-wrap: balance;
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+#says.on {
+  opacity: 1;
+}
+
+/* the map */
+.card.wide {
+  width: min(820px, 94vw);
+  max-height: 94vh;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: minmax(120px, 240px) 1fr;
+  gap: 34px;
+  align-items: center;
+}
+.card.wide svg {
+  width: 100%;
+  max-height: 72vh;
+  border-radius: 20px;
+  background: linear-gradient(#7fb4da, #b9d8ec);
+  color: var(--ink);
+}
+.card.wide .row {
+  margin-top: 14px;
+}
+.card.wide .pill[aria-pressed="true"] {
+  background: var(--sun);
+}
+.places {
+  margin: 14px 0 4px;
+}
+.place {
+  display: grid;
+  grid-template-columns: 14px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 14px;
+}
+.place:hover {
+  background: #fff;
+}
+.place i {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
 }
 
 /* pause and results */
@@ -485,9 +598,22 @@ kbd {
   width: min(560px, 92vw);
 }
 #result .card {
-  left: clamp(14px, 6vw, 110px);
+  left: auto;
+  right: clamp(14px, 3vw, 46px);
   transform: translateY(-50%);
-  width: min(500px, 92vw);
+  width: min(400px, 92vw);
+  padding: 26px 30px;
+}
+#result .card .which {
+  font-weight: 650;
+  margin-bottom: 8px;
+}
+#result .card h2 {
+  font-size: clamp(30px, 3.4vw, 44px);
+}
+#result .card .big {
+  font-size: clamp(48px, 6vw, 76px);
+  margin: 12px 0 4px;
 }
 .card h2 {
   font-size: clamp(38px, 6vw, 66px);

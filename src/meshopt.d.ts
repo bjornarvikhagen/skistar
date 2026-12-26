@@ -10,5 +10,18 @@ declare module 'three/addons/libs/meshopt_simplifier.module.js' {
       wantedLength: number,
       mostError: number,
     ): [index: Uint32Array, error: number];
+    /** The same, but it also tries not to change other numbers of the points, such as normals. */
+    simplifyWithAttributes(
+      index: Uint32Array,
+      points: Float32Array,
+      numbersPerPoint: number,
+      attributes: Float32Array,
+      attributesPerPoint: number,
+      weights: number[],
+      locked: Uint8Array | null,
+      wantedLength: number,
+      mostError: number,
+      flags?: 'Prune'[],
+    ): [index: Uint32Array, error: number];
   };
 }

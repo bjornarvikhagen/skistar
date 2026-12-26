@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { patch } from '../../gfx';
+import type { Gate } from '../mountain';
 import { COLOURS, type Site } from './site';
 
 /** Cloth that waves in the wind and to the beat; `flutter` 0 to 1 makes it go wild. */
@@ -35,43 +37,54 @@ export function addPennant(site: Site, x: number, s: number, height: number, col
   site.add(pennant);
 }
 
+/** Metres from the camera where gates are too small to see. */
+const VISIBLE_DISTANCE = 420;
+
 /** Pairs of flags to ski between. */
 export class Gates {
   /** how wildly each gate's flags wave */
-  private flutter: { value: number }[];
+  private flutter = new Map<Gate, { value: number }>();
+  private groups: THREE.Group[] = [];
 
   constructor(site: Site) {
-    const poleShape = new THREE.CylinderGeometry(0.02, 0.024, 2.1, 10).translate(0, 0.95, 0);
-    this.flutter = site.track.gates.map((gate) => {
+    const pole = new THREE.CylinderGeometry(0.02, 0.024, 2.1, 10).translate(0, 0.95, 0);
+    const panel = new THREE.PlaneGeometry(0.72, 0.55, 14, 8).translate(0.36, 1.5, 0);
+    const paints = COLOURS.map((color) => patch(new THREE.MeshStandardMaterial({ color, roughness: 0.4 })));
+    for (const gate of site.mountain.gates) {
       const flutter = { value: 0 };
-      const colour = COLOURS[gate.colour];
-      const cloth = flagMaterial(colour, flutter);
-      const paint = patch(new THREE.MeshStandardMaterial({ color: colour, roughness: 0.4 }));
-      const both = new THREE.Group();
+      const middle = site.spot(gate.x, gate.s);
+      const poles: THREE.BufferGeometry[] = [];
+      const panels: THREE.BufferGeometry[] = [];
       for (const side of [-1, 1]) {
         // each side: two poles with a panel stretched between
-        const inner = new THREE.Mesh(poleShape, paint);
-        const outer = new THREE.Mesh(poleShape, paint);
-        outer.position.x = side * 0.72;
-        const panel = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.55, 14, 8).translate(0.36, 0, 0), cloth);
-        panel.position.y = 1.5;
-        panel.scale.x = side;
-        const half = new THREE.Group().add(inner, outer, panel);
-        half.position.copy(site.spot(gate.x + (side * gate.gap) / 2, gate.s));
-        both.add(half);
+        const at = site.spot(gate.x + (side * gate.gap) / 2, gate.s).sub(middle);
+        poles.push(
+          pole.clone().translate(at.x, at.y, at.z),
+          pole.clone().translate(at.x + side * 0.72, at.y, at.z),
+        );
+        panels.push(panel.clone().scale(side, 1, 1).translate(at.x, at.y, at.z));
       }
+      const both = new THREE.Group().add(
+        new THREE.Mesh(mergeGeometries(poles), paints[gate.colour]),
+        new THREE.Mesh(mergeGeometries(panels), flagMaterial(COLOURS[gate.colour], flutter)),
+      );
+      both.position.copy(middle);
       site.add(both);
-      return flutter;
-    });
+      this.groups.push(both);
+      this.flutter.set(gate, flutter);
+    }
   }
 
   /** Someone went through: let the flags fly. */
-  wave(gate: number) {
-    this.flutter[gate].value = 1;
+  wave(gate: Gate) {
+    this.flutter.get(gate)!.value = 1;
   }
-  update(dt: number) {
-    for (const flutter of this.flutter) {
+  update(dt: number, cam: THREE.Vector3) {
+    for (const flutter of this.flutter.values()) {
       flutter.value = Math.max(0, flutter.value - dt * 1.3);
+    }
+    for (const group of this.groups) {
+      group.visible = Math.abs(group.position.z - cam.z) < VISIBLE_DISTANCE;
     }
   }
 }

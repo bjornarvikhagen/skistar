@@ -115,7 +115,7 @@ export class Fall {
   private tumble(dt: number) {
     const { skier, doll } = this;
     const { pos, track } = skier;
-    doll.step(dt, track, skier.solids);
+    doll.step(dt, track, skier.solids, skier.walls);
     skier.vel.copy(doll.vel);
     const [hipL, hipR] = doll.p;
     pos.x = (hipL.x + hipR.x) / 2;
@@ -127,10 +127,10 @@ export class Fall {
     }
   }
 
-  /** Don't stand up inside a tree. */
+  /** Don't stand up inside a tree, or against a wall. */
   private stepAside(dt: number) {
-    const { pos, solids, track } = this.skier;
-    solids?.(pos.z, (x, z, radius) => {
+    const { pos, solids, walls, track } = this.skier;
+    solids?.(pos.x, pos.z, (x, z, radius) => {
       const dx = pos.x - x;
       const dz = pos.z - z;
       const distance = Math.hypot(dx, dz) || 0.01;
@@ -140,6 +140,10 @@ export class Fall {
         pos.z += (dz / distance) * push;
       }
     });
+    const free = pos.clone();
+    if (walls?.(free, 1.1)) {
+      pos.add(free.sub(pos).clampLength(0, 2 * dt));
+    }
     pos.y = track.height(pos.x, this.skier.s);
   }
 

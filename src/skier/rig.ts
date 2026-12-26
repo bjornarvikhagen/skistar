@@ -103,6 +103,21 @@ export class Rig {
     return this.frames[INDEX[name]];
   }
 
+  /** Where a leg starts, for the hips as they are now. 0 is left. */
+  hip(i: number, out: THREE.Vector3) {
+    const pelvis = this.frame('pelvis');
+    return out
+      .copy(BIND[i ? 'thighR' : 'thighL'])
+      .sub(BIND.pelvis)
+      .applyQuaternion(pelvis.turn)
+      .add(pelvis.at);
+  }
+  /** Between the eyes, as the head was last posed. */
+  headAt(out: THREE.Vector3) {
+    const head = this.frame('head');
+    return out.set(0, 0.14, -0.06).applyQuaternion(head.turn).add(head.at);
+  }
+
   /** Turns one bone, and moves it if `at` is given. Parents go first: children build on where they ended up. */
   put(name: BoneName, turn: THREE.Quaternion, at?: THREE.Vector3) {
     const frame = this.frame(name);

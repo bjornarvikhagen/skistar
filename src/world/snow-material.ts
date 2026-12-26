@@ -5,10 +5,10 @@ import { patch, tex } from '../gfx';
 const SHADOW_FAR = 68;
 
 /**
- * The snow itself. The attribute `info` holds how groomed it is (x) and how much sun reaches it (y); `across` is the
- * distance from the middle of the piste.
+ * The snow itself. The attribute `groom` says how groomed it is, and `across` is the distance from the middle of the
+ * run. `shade` is a picture of the whole mountain from above that says how much sun reaches each place.
  */
-export function snowMaterial() {
+export function snowMaterial(shade: THREE.Texture, area: THREE.Vector4) {
   const mat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     roughness: 0.78,
@@ -21,13 +21,16 @@ export function snowMaterial() {
       tRough: { value: tex('snow_rough.jpg') },
       tCliff: { value: tex('cliff_col.jpg', { srgb: true }) },
       tCliffN: { value: tex('cliff_nrm.jpg') },
+      tShade: { value: shade },
+      /** left and top edge in metres, and one over the size */
+      uArea: { value: area },
     },
-    vertHead: `attribute vec3 info; varying vec3 vInfo; varying float vAcross; attribute float across; varying vec3 vWN;`,
+    vertHead: `attribute float groom; varying float vGroom; varying float vAcross; attribute float across; varying vec3 vWN;`,
     vert: {
-      '#include <begin_vertex>': `#include <begin_vertex>\n vInfo=info; vAcross=across; vWN=normalize(mat3(modelMatrix)*normal);`,
+      '#include <begin_vertex>': `#include <begin_vertex>\n vGroom=groom; vAcross=across; vWN=normalize(mat3(modelMatrix)*normal);`,
     },
     fragHead: /* glsl */ `
-      uniform sampler2D tSnow,tRough,tCliff,tCliffN; varying vec3 vInfo; varying float vAcross; varying vec3 vWN;
+      uniform sampler2D tSnow,tRough,tCliff,tCliffN,tShade; uniform vec4 uArea; varying float vGroom; varying float vAcross; varying vec3 vWN;
       uniform vec3 uBody, uSkis[2], uSkiAlong[2];
       // how much light from the sky reaches the snow next to the skier
       float contact(vec3 p){
@@ -38,11 +41,11 @@ export function snowMaterial() {
           open*=1.-.62*(1.-buried)*exp(-away*away/(.0035+up*up*.8))*exp(-up*7.); }
         return open; }
       vec3 gSnowN; float gRock=0.; float gCav=1.; float gDist;`,
-    sun: `mix(1., vInfo.y, smoothstep(${(SHADOW_FAR * 0.6).toFixed(1)}, ${SHADOW_FAR.toFixed(1)}, gDist)) * cloudShade(vWPos)`,
+    sun: `mix(1., texture2D(tShade,(vec2(vWPos.x,-vWPos.z)-uArea.xy)*uArea.zw).r, smoothstep(${(SHADOW_FAR * 0.6).toFixed(1)}, ${SHADOW_FAR.toFixed(1)}, gDist)) * cloudShade(vWPos)`,
     frag: {
       '#include <map_fragment>': /* glsl */ `
         gDist=distance(vWPos,cameraPosition);
-        vec2 p=vWPos.xz; float groom=vInfo.x;
+        vec2 p=vWPos.xz; float groom=vGroom;
         vec3 a=texture2D(tSnow,p*.42).xyz, b=texture2D(tRough,p*.13+.3).xyz, c=texture2D(tSnow,p.yx*.031).xyz;
         vec2 fine=(a.xy-.5)*2., mid=(b.xy-.5)*2., wide=(c.xy-.5)*2.;
         float nearF=1.-smoothstep(12.,70.,gDist);

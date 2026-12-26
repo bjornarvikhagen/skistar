@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { clamp, damp } from '../math';
+import { clamp, damp, lerp, smooth } from '../math';
 import type { Skier } from '../skier/skier';
-import type { Ground, Track } from '../world/track';
+import type { Ground, Mountain } from '../world/mountain';
 import type { Friends } from './friends';
 
 type Camera = THREE.PerspectiveCamera;
@@ -12,6 +12,9 @@ function setFov(cam: Camera, fov: number) {
   cam.fov = fov;
   cam.updateProjectionMatrix();
 }
+
+/** The shortest way round from one direction to another, in radians. */
+const turnTo = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
 /** While riding: sits low behind, swings wide in turns, and looks where you're about to be. */
 export class ChaseCamera {
@@ -31,16 +34,31 @@ export class ChaseCamera {
     this.shake = Math.min(1, this.shake + amount);
   }
 
+  /** Goes on from where another camera was, without a cut. */
+  takeOver(cam: Camera, yaw: number, at: THREE.Vector3) {
+    this.snap = false;
+    this.pos.copy(cam.position);
+    this.look
+      .copy(cam.position)
+      .addScaledVector(cam.getWorldDirection(new THREE.Vector3()), cam.position.distanceTo(at));
+    this.yaw = yaw;
+    this.fov = cam.fov;
+    this.roll = this.shake = this.fall = 0;
+    this.distance = 4.5;
+  }
+
   update(cam: Camera, skier: Skier, dt: number, time: number, beat: number) {
     const { speed, vel, crashed } = skier;
     const fast = clamp(speed / 34, 0, 1);
     const air = skier.grounded ? 0 : 1;
-    const heading = (speed > 2 ? Math.atan2(vel.x, -vel.z) : skier.yaw) * 0.8;
+    const goes = speed > 2.6 ? Math.atan2(vel.x, -vel.z) : skier.yaw;
+    // on the way down it looks a little more straight down than you do
+    const heading = goes * lerp(0.8, 1, smooth(1.1, 2.2, Math.abs(goes)));
     if (this.snap) {
       this.yaw = heading;
       this.distance = 5;
     }
-    this.yaw = damp(this.yaw, heading, 4.2, dt);
+    this.yaw += turnTo(this.yaw, heading) * share(Math.abs(goes) > 1.75 ? 2.6 : 4.2, dt);
     this.distance = damp(this.distance, crashed ? 3.7 : 4.5 + fast * 1.5 + air * 1.4, 3, dt);
     this.fall = damp(this.fall, crashed ? 1 : 0, crashed ? 5 : 2.5, dt);
 
@@ -95,15 +113,17 @@ export class MenuCamera {
   private shot = 0;
   private time = 0;
 
-  restart() {
-    this.shot = 0;
+  /** Starts a new shot, of a certain friend if you like. */
+  cut(friend?: number) {
+    this.shot = friend ?? this.shot;
     this.time = 0;
   }
-  cut() {
-    this.time = 0;
+  /** The friend in the picture. */
+  get subject() {
+    return this.shot % 3;
   }
 
-  update(cam: Camera, friends: Friends, track: Track, dt: number) {
+  update(cam: Camera, friends: Friends, track: Mountain, dt: number) {
     const time = this.time;
     this.time += dt;
     const skier = friends.skiers[this.shot % friends.skiers.length];
@@ -127,7 +147,9 @@ export class MenuCamera {
         target.y -= 0.5;
     }
     // step aside for a jump that would block the view
-    const jump = track.jumps.find((j) => -eye.z > j.s - j.len - 6 && skier.s < j.s + 6);
+    const jump = track.jumps.find(
+      (j) => Math.abs(j.x - x) < 25 && -eye.z > j.s - j.len - 6 && skier.s < j.s + 6,
+    );
     if (jump && Math.abs(eye.x - jump.x) < 11) {
       eye.x = jump.x + (eye.x < jump.x ? -11 : 11);
       eye.y = Math.max(eye.y, track.height(eye.x, -eye.z) + 3.4);
@@ -143,16 +165,20 @@ export class MenuCamera {
     cam.lookAt(this.look);
     setFov(cam, 46);
     if (this.time > SHOT_LENGTH) {
-      this.shot++;
-      this.time = 0;
+      this.cut(this.shot + 1);
     }
   }
 }
 
-/** In the gear room: a portrait, leaving space for the panel. */
-export function gearCamera(cam: Camera, at: THREE.Vector3, ground: Ground) {
+/** In the gear room: a portrait from the front, leaving space for the panel. `yaw` is the way the skier faces. */
+export function gearCamera(cam: Camera, at: THREE.Vector3, yaw: number, ground: Ground) {
   const wide = innerWidth > 760;
-  cam.position.set(at.x + (wide ? 0.4 : 0), at.y + 1.32, at.z + 3.9);
+  const [ahead, right] = [3.9, wide ? -0.4 : 0];
+  cam.position.set(
+    at.x + Math.sin(yaw) * ahead + Math.cos(yaw) * right,
+    at.y + 1.32,
+    at.z - Math.cos(yaw) * ahead + Math.sin(yaw) * right,
+  );
   cam.position.y = Math.max(cam.position.y, ground(cam.position.x, -cam.position.z) + 0.6);
   setFov(cam, 40);
   cam.lookAt(at.x, at.y + 0.98, at.z);
@@ -163,14 +189,85 @@ export function gearCamera(cam: Camera, at: THREE.Vector3, ground: Ground) {
   }
 }
 
-/** With the results: a slow circle around the cheering skier. */
-export function resultCamera(cam: Camera, at: THREE.Vector3, time: number, ground: Ground) {
-  const angle = time * 0.16;
-  cam.position.set(at.x + Math.sin(angle) * 7, at.y + 2.4, at.z + Math.cos(angle) * 7);
-  cam.position.y = Math.max(cam.position.y, ground(cam.position.x, -cam.position.z) + 1);
-  setFov(cam, 44);
-  cam.lookAt(at.x, at.y + 1.2, at.z);
-  if (innerWidth > 900) {
-    cam.rotateY(0.24);
+/** A bigger angle than this doesn't make a camera follow faster, so that holding left or right makes a calm curve. */
+const FOLLOW = 0.65;
+
+/** How the player looks around: radians since the last frame. */
+export interface Look {
+  x: number;
+  y: number;
+}
+interface Orbit {
+  /** what is in the middle of the picture */
+  at: THREE.Vector3;
+  distance: number;
+  /** drifts round to look this way when the player doesn't look around; leave it out to stay put */
+  behind?: number;
+  /** how fast it drifts */
+  rate?: number;
+  fov?: number;
+  /** lowest the camera may be at a place */
+  floor: Ground;
+  /** how far from `at` the camera can go before a wall, 0 to 1 */
+  sight?(from: THREE.Vector3, to: THREE.Vector3): number;
+}
+
+/** On foot and on the lift: circles around you, and you can look anywhere. */
+export class OrbitCamera {
+  /** the way it looks: 0 is down the mountain, positive to the right */
+  yaw = 0;
+  pitch = 0.16;
+  private at = new THREE.Vector3();
+  private reach = 1;
+  /** seconds since the player looked around */
+  private rested = 9;
+
+  /** Cuts to a new view. */
+  start(at: THREE.Vector3, yaw: number, pitch = 0.16) {
+    this.at.copy(at);
+    this.yaw = yaw;
+    this.pitch = pitch;
+    this.reach = 1;
+    this.rested = 9;
+  }
+
+  update(cam: Camera, orbit: Orbit, look: Look, dt: number) {
+    const { at, behind, floor } = orbit;
+    this.rested = look.x || look.y ? 0 : this.rested + dt;
+    this.yaw += look.x;
+    this.pitch = clamp(this.pitch + look.y, -0.6, 1.25);
+    if (behind !== undefined) {
+      this.yaw +=
+        clamp(turnTo(this.yaw, behind), -FOLLOW, FOLLOW) *
+        share((orbit.rate ?? 1.6) * clamp(this.rested - 1.2, 0, 1), dt);
+    }
+    this.at.lerp(at, share(14, dt));
+    const level = Math.cos(this.pitch) * orbit.distance;
+    const wanted = new THREE.Vector3(
+      this.at.x - Math.sin(this.yaw) * level,
+      this.at.y + Math.sin(this.pitch) * orbit.distance,
+      this.at.z + Math.cos(this.yaw) * level,
+    );
+    wanted.y = Math.max(wanted.y, floor(wanted.x, -wanted.z) + 0.35);
+    // come closer at once when something is in the way, and go back slowly
+    const free = orbit.sight?.(this.at, wanted) ?? 1;
+    this.reach = free < this.reach ? free : damp(this.reach, free, 3, dt);
+    cam.position.copy(this.at).lerp(wanted, Math.max(0.12, this.reach));
+    cam.lookAt(this.at);
+    setFov(cam, orbit.fov ?? 52);
+  }
+
+  /** Looks from a point instead of circling around it. */
+  lookFrom(cam: Camera, eyes: THREE.Vector3, look: Look) {
+    this.yaw += look.x;
+    this.pitch = clamp(this.pitch + look.y, -0.9, 1.1);
+    const level = Math.cos(this.pitch);
+    cam.position.copy(eyes);
+    cam.lookAt(
+      eyes.x + Math.sin(this.yaw) * level,
+      eyes.y - Math.sin(this.pitch),
+      eyes.z - Math.cos(this.yaw) * level,
+    );
+    setFov(cam, 66);
   }
 }

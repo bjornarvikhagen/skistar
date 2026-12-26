@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { patch, U } from '../../gfx';
 import { rng } from '../noise';
+import { LENGTH, SEED } from '../pistes';
 import type { Site } from './site';
 
 const COUNT = 6;
@@ -18,9 +19,8 @@ export class Balloons {
   private balloons: { object: THREE.Object3D; y: number }[] = [];
 
   constructor(site: Site) {
-    const { track } = site;
-    const { length, seed } = track.def;
-    const random = rng(seed + 3);
+    const { mountain } = site;
+    const random = rng(SEED + 3);
     const envelope = envelopeShape();
     const basketShape = new RoundedBoxGeometry(1.7, 1.2, 1.7, 3, 0.15);
     for (let i = 0; i < COUNT; i++) {
@@ -35,10 +35,10 @@ export class Balloons {
           object.add(rope);
         }
       }
-      const s = 260 + (i / COUNT) * (length + 200) + random() * 80;
-      const side = (i % 2 ? 1 : -1) * (45 + random() * 70);
-      const y = track.ground(track.centre(s), s) + 38 + random() * 34;
-      object.position.set(track.centre(Math.min(s, length)) + side, y, -s);
+      const s = 260 + (i / COUNT) * (LENGTH + 200) + random() * 80;
+      const x = i % 2 ? 60 + random() * 150 : -90 - random() * 170;
+      const y = mountain.ground(x, Math.min(s, LENGTH)) + 42 + random() * 34;
+      object.position.set(x, y, -s);
       object.scale.setScalar(1.05);
       site.group.add(object); // too far up for shadows
       this.balloons.push({ object, y });

@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { clamp, damp, lerp } from '../math';
-import type { Slope } from '../world/track';
+import type { Slope } from '../world/mountain';
+import { LIMITS } from '../world/pistes';
 import { facing, headingOn } from './directions';
 import { Fall } from './fall';
 import { type Input, noInput } from './input';
 import type { SkierModel } from './model';
-import type { Solids } from './ragdoll';
+import type { Solids, Walls } from './ragdoll';
 
 export interface Landing {
   /** seconds in the air */
@@ -37,6 +38,13 @@ const GRAVITY = 9.81;
 /** a little more than real, so that jumps stay modest */
 const GRAVITY_IN_THE_AIR = 10.4;
 
+/** The slope below the village, where a gentle hand turns skiers round. */
+const BOTTOM = LIMITS.bottom;
+
+/** At speed the skis turn no further than this from straight down, in radians; slower than `SLOW` they go all round. */
+const SIDEWAYS = 1.75;
+const SLOW = 6;
+
 /** What each grab is called, by hand and place. The pose reads the same numbers. */
 const GRABS = ['Safety grab', 'Mute grab', 'Tail grab'];
 const [SAFETY, MUTE, TAIL] = [0, 1, 2];
@@ -53,10 +61,15 @@ export class Skier {
   grounded = true;
   /** stands still and only poses */
   frozen = true;
+  /** stepping up the hill */
+  private climbs = false;
+  /** glides to a stop on flat groomed snow instead of skating on; tuck to skate */
+  coasting = false;
   /** 1 to 5, from the skis */
   stats = { speed: 3, turn: 3, pop: 3 };
   /** what a falling body can hit */
   solids?: Solids;
+  walls?: Walls;
 
   // on the snow
   /** how hard the skis carve, -1 to 1 */
@@ -99,8 +112,10 @@ export class Skier {
   private cork = 0;
   /** rocking back upright after an uneven flip */
   private pitchLeft = 0;
-  /** seconds left of pivoting round after landing backwards */
-  private pivoting = 0;
+  /** stands still with the edges in, even on a steep slope */
+  private parked = false;
+  /** goes on the way it landed until the player steers */
+  private holdsLine = false;
 
   constructor(
     readonly model: SkierModel,
@@ -110,7 +125,7 @@ export class Skier {
     this.fall = new Fall(this);
   }
 
-  /** metres down the track */
+  /** metres down the mountain */
   get s() {
     return -this.pos.z;
   }
@@ -118,17 +133,25 @@ export class Skier {
     return this.vel.length();
   }
 
-  reset(s: number, x = this.track.centre(s)) {
+  reset(s: number, x = this.track.middle(0, s)) {
     this.pos.set(x, this.track.height(x, s), -s);
     this.vel.set(0, 0, 0);
-    this.yaw = Math.atan((this.track.centre(s + 6) - this.track.centre(s)) / 6);
+    this.yaw = Math.atan((this.track.middle(x, s + 6) - this.track.middle(x, s)) / 6);
     this.grounded = true;
     this.crashed = this.rising = this.safe = 0;
     this.airTime = this.grabTime = 0;
-    this.pivoting = 0;
+    this.holdsLine = this.parked = false;
     this.relax();
     this.track.normal(x, s, this.normal);
     this.up.copy(this.normal);
+    this.place(0.001, noInput(), true);
+  }
+
+  /** Stands still at a place on the snow, facing any way, until the player pushes off. */
+  stand(at: THREE.Vector3, yaw: number) {
+    this.reset(-at.z, at.x);
+    this.yaw = this.bodyYaw = yaw;
+    this.parked = true;
     this.place(0.001, noInput(), true);
   }
 
@@ -165,6 +188,12 @@ export class Skier {
     this.track.normal(x, this.s, this.normal);
     const speed = this.speed;
     this.steer(dt, input, speed);
+    this.parked &&= !input.tuck && !input.jump;
+    if (this.parked) {
+      this.vel.set(0, 0, 0);
+      this.pos.y = this.track.height(this.pos.x, this.s);
+      return;
+    }
     this.glide(dt, input, speed);
     this.stayNearPiste(dt);
     const pop = this.loadLegs(dt, input);
@@ -177,14 +206,35 @@ export class Skier {
       (1.45 + this.stats.turn * 0.13) *
       (1 - 0.42 * clamp((speed - 8) / 26, 0, 1)) *
       (tuck ? 0.62 : 1) *
-      clamp(speed / 3, 0.25, 1);
+      clamp(speed / 3, 0.7, 1);
+    const facesDown = Math.abs(this.yaw) <= SIDEWAYS;
     this.yaw += this.edge * agility * dt * (brake ? 1.25 : 1);
-    if (!steer) {
-      // with hands off, skis drift back to the fall line
+    this.holdsLine &&= !steer;
+    if (!steer && speed > 2 && facesDown && !this.holdsLine) {
+      // with hands off, skis drift back to the fall line, but not straight after a jump
       const drift = Math.atan2(this.vel.x, -this.vel.z) * 0.4 - this.yaw * 0.6;
       this.yaw += clamp(drift, -1, 1) * 0.5 * dt;
     }
-    this.yaw = clamp(this.yaw, -1.75, 1.75);
+    if (speed > SLOW && facesDown) {
+      this.yaw = clamp(this.yaw, -SIDEWAYS, SIDEWAYS);
+    }
+    // the same way, counted from the other side
+    const turns = Math.round(this.yaw / FULL_TURN) * FULL_TURN;
+    this.yaw -= turns;
+    this.bodyYaw -= turns;
+  }
+
+  /** Sliding tails first, after landing a half turn. */
+  get isBackwards() {
+    const { vel, yaw } = this;
+    return this.grounded && this.speed > 2.6 && vel.x * Math.sin(yaw) - vel.z * Math.cos(yaw) < 0;
+  }
+
+  /** A good push with the poles, the way the skis point. */
+  pushOff() {
+    this.parked = false;
+    const forward = headingOn(this.normal, this.yaw);
+    this.vel.addScaledVector(forward, forward.y > 0.04 ? 1.5 : 4);
   }
 
   /** Gravity pulls downhill, edges turn sideways speed into forward speed, snow and air slow it all down. */
@@ -200,8 +250,7 @@ export class Skier {
     const along = vel.dot(forward);
     const across = vel.dot(right);
     const away = vel.dot(normal);
-    const offPiste = Math.max(0, Math.abs(this.pos.x - track.centre(this.s)) - track.half(this.s) - 1);
-    const deep = clamp(offPiste / 7, 0, 1);
+    const deep = clamp((track.deep(this.pos.x, this.s) - 1) / 7, 0, 1);
 
     const grip = lerp(4.6 + stats.turn * 0.5, 2.4, deep) * (brake ? 0.55 : 1);
     const sideways = across * Math.exp(-grip * dt);
@@ -216,9 +265,17 @@ export class Skier {
     );
 
     const drag = (tuck ? 0.0029 : 0.0056) * (1.18 - stats.speed * 0.06) + deep * 0.006;
-    const friction = 0.3 + deep * 1.5 + (brake ? 8.5 : 0);
+    const stopping = this.coasting && !tuck && normal.y > 0.993;
+    const friction = 0.3 + deep * 1.5 + (brake ? 8.5 : 0) + (stopping ? 1 : 0);
     ahead -= Math.sign(ahead) * Math.min(Math.abs(ahead), (friction + drag * ahead * ahead) * dt);
-    if (speed < 4.5 && !brake) {
+    const uphill = clamp(forward.y, 0, 0.7);
+    this.climbs = uphill > 0.04 && speed < SLOW && tuck && !brake;
+    if (this.climbs) {
+      // skis in a V, step by step, slower where it is steep
+      ahead = Math.max(ahead, damp(along, lerp(3.4, 1.5, uphill / 0.5), 12, dt));
+    } else if (uphill > 0.04 && Math.abs(along) < 1.5) {
+      ahead = 0; // the edges hold
+    } else if (speed < 4.5 && !brake && (tuck || !this.coasting || deep > 0.2)) {
       ahead += 3.4 * dt; // skate off from a standstill
     }
     vel.copy(forward).multiplyScalar(ahead).addScaledVector(right, sideways).addScaledVector(normal, away);
@@ -260,13 +317,21 @@ export class Skier {
     }
   }
 
-  /** A gentle hand back towards the run, long before the edge of the world. */
+  /** A gentle hand back towards the runs, long before the edge of the world. */
   private stayNearPiste(dt: number) {
-    const side = this.pos.x - this.track.centre(this.s);
-    const tooFar = Math.abs(side) - this.track.half(this.s) - 22;
-    if (tooFar > 0) {
-      this.vel.x -= Math.sign(side) * Math.min(tooFar * 1.6, 26) * dt;
-      this.yaw -= Math.sign(side) * clamp(tooFar * 0.05, 0, 1.2) * dt;
+    const tooFar = this.track.beside(this.pos.x, this.s);
+    if (tooFar) {
+      const side = Math.sign(tooFar);
+      this.vel.x -= side * Math.min(Math.abs(tooFar) * 1.6, 26) * dt;
+      this.yaw -= side * clamp(Math.abs(tooFar) * 0.05, 0, 1.2) * dt;
+    }
+    const tooHigh = LIMITS.top - this.s;
+    if (tooHigh > 0) {
+      this.vel.z -= Math.min(tooHigh * 4, 30) * dt;
+    }
+    const tooLow = this.s - BOTTOM;
+    if (tooLow > 0) {
+      this.vel.z += Math.min(tooLow * 4, 30) * dt;
     }
   }
 
@@ -297,18 +362,10 @@ export class Skier {
 
     this.opening = damp(this.opening, closing < 0 && timeLeft < 0.34 ? 1 : 0, 11, dt);
     const squareUp = clear < 40 && closing < 0 && timeLeft < 0.62;
-    this.spinSpeed = this.rotate(
-      { angle: this.spin, speed: this.spinSpeed, step: HALF_TURN, fade: 0.9 },
-      input.steer * (5.6 + this.stats.pop * 0.35) * (1 - this.opening * 0.45),
-      squareUp,
-      dt,
-    );
-    this.flipSpeed = this.rotate(
-      { angle: this.flip, speed: this.flipSpeed, step: FULL_TURN, fade: 0.7 },
-      input.flip * (6.2 + this.stats.pop * 0.25),
-      squareUp,
-      dt,
-    );
+    // let go and the spin stops where it is: the player decides which way to land
+    const spin = input.steer * (5.6 + this.stats.pop * 0.35) * (1 - this.opening * 0.45);
+    this.spinSpeed = damp(this.spinSpeed, spin, input.steer ? 5.5 : 4, dt);
+    this.flipSpeed = this.somersault(input.flip * (6.2 + this.stats.pop * 0.25), squareUp, dt);
     this.spin += this.spinSpeed * dt;
     this.flip += this.flipSpeed * dt;
     if (input.grab) {
@@ -325,21 +382,17 @@ export class Skier {
     }
   }
 
-  /** Turning speed: builds while held; let go, or get near the snow, and the skier squares up on their own. */
-  private rotate(
-    now: { angle: number; speed: number; step: number; fade: number },
-    wanted: number,
-    squareUp: boolean,
-    dt: number,
-  ) {
+  /** Flipping speed: builds while held; let go, or get near the snow, and the skier gets their feet down on their own. */
+  private somersault(wanted: number, squareUp: boolean, dt: number) {
+    const { flip, flipSpeed } = this;
     if (wanted) {
-      return damp(now.speed, wanted, 5.5, dt);
+      return damp(flipSpeed, wanted, 5.5, dt);
     }
-    if (squareUp || Math.abs(now.speed) < 2.4) {
-      const target = Math.round(now.angle / now.step) * now.step;
-      return damp(now.speed, (target - now.angle) * 8, 9, dt);
+    if (squareUp || Math.abs(flipSpeed) < 2.4) {
+      const target = Math.round(flip / FULL_TURN) * FULL_TURN;
+      return damp(flipSpeed, (target - flip) * 8, 9, dt);
     }
-    return now.speed * Math.exp(-now.fade * dt);
+    return flipSpeed * Math.exp(-0.7 * dt);
   }
 
   private chooseGrab() {
@@ -355,7 +408,9 @@ export class Skier {
     const impact = Math.max(0, -this.vel.dot(this.normal));
     const flipLeft = offBy(this.flip, FULL_TURN);
     const tilt = Math.abs(flipLeft);
-    const twist = Math.abs(offBy(this.spin, HALF_TURN));
+    // how far the skis point away from where they are going, forwards or backwards
+    const goes = Math.atan2(this.vel.x, -this.vel.z);
+    const twist = Math.abs(offBy(this.takeoffYaw + this.spin - goes, HALF_TURN));
     this.vel.addScaledVector(this.normal, impact);
     if (this.airTime > 0.3) {
       if (tilt > 0.95) {
@@ -378,12 +433,11 @@ export class Skier {
       quality,
       impact,
     };
-    // land backwards and the skis pivot round; land a little short and the body rocks back upright
-    this.bodyYaw += offBy(this.spin, FULL_TURN);
-    this.pivoting = 0.55;
+    // the skis stay exactly as they landed, backwards too; land a flip a little short and the body rocks back upright
+    this.bodyYaw += this.spin;
+    this.yaw = this.takeoffYaw + this.spin;
+    this.holdsLine = true;
     this.pitchLeft = flipLeft;
-    const direction = Math.atan2(this.vel.x, -this.vel.z);
-    this.yaw = clamp(lerp(this.takeoffYaw, direction, 0.85), -1.5, 1.5);
     if (quality === 'sketchy') {
       this.vel.multiplyScalar(0.8);
     }
@@ -417,7 +471,7 @@ export class Skier {
     this.rising = 0.001;
     this.relax();
     this.vel.set(0, 0, 0);
-    this.yaw = clamp(Math.atan2(this.track.centre(this.s + 22) - this.pos.x, 22), -0.7, 0.7);
+    this.yaw = clamp(Math.atan2(this.track.middle(this.pos.x, this.s + 22) - this.pos.x, 22), -0.7, 0.7);
     this.bodyYaw = this.yaw;
   }
 
@@ -445,10 +499,7 @@ export class Skier {
     const air = !this.grounded;
     const wantedUp = air ? UP.clone().lerp(this.normal, 0.35) : this.normal;
     this.up.lerp(wantedUp, snap ? 1 : 1 - Math.exp(-(air ? 2.2 : 14) * dt)).normalize();
-    this.bodyYaw = snap
-      ? this.yaw
-      : damp(this.bodyYaw, this.yaw + (air ? 0 : this.skidYaw(brake)), this.pivoting > 0 ? 6.5 : 12, dt);
-    this.pivoting -= dt;
+    this.bodyYaw = snap ? this.yaw : damp(this.bodyYaw, this.yaw + (air ? 0 : this.skidYaw(brake)), 12, dt);
     root.quaternion.copy(facing(headingOn(this.up, this.bodyYaw), this.up));
     root.position.copy(this.pos);
 
@@ -481,14 +532,19 @@ export class Skier {
   }
   /** Sliding skis point further round than the skier travels. */
   private skidYaw(brake: boolean) {
-    const side = this.edge || brake ? Math.sign(this.edge || 1) : 0;
+    const side = (this.edge || brake ? Math.sign(this.edge || 1) : 0) * (this.isBackwards ? -1 : 1);
     return this.skid * (brake ? 0.95 : 0.28) * side;
   }
 
   private poseBody(dt: number, input: Input) {
-    const { model, edge, speed, opening, turning, spinning } = this;
+    const { model, speed, opening, turning, spinning, isBackwards } = this;
+    // backwards, the other side of the body is on the inside of the turn
+    const edge = isBackwards ? -this.edge : this.edge;
+    const steer = isBackwards ? -input.steer : input.steer;
     const air = !this.grounded;
     const fast = clamp(speed / 16, 0, 1);
+    // tuck at walking speed means: get going
+    const skates = input.tuck && !input.brake && !air && (this.climbs || speed < 5.2);
     const grab = air && input.grab && opening < 0.5 ? 1 : 0;
     const reach = air && input.flip && this.airTime < 0.17 ? 1 : 0;
     const flipping = air && Math.abs(this.flipSpeed) > 1.6;
@@ -501,12 +557,11 @@ export class Skier {
     model.ease(
       {
         lean: lean * (1 - wound * 0.35),
-        twist: air
-          ? 0
-          : edge * 0.55 * (1 - wound) - input.steer * wound * 1.5 + this.skidYaw(input.brake) * 0.8,
+        twist: air ? 0 : edge * 0.55 * (1 - wound) - steer * wound * 1.5 + this.skidYaw(input.brake) * 0.8,
         air: air ? 1 : 0,
         grab,
-        tuck: input.tuck && !air ? 1 : 0,
+        tuck: input.tuck && !air && !skates ? 1 : 0,
+        climb: skates ? 1 : 0,
         brake: input.brake && !air ? 1 : 0,
         speed,
         idle: speed < 1.5 && !air ? 1 : 0,
@@ -532,7 +587,7 @@ export class Skier {
       const spinTuck = Math.abs(spinning) > 0.4 ? 0.2 * turning : 0.14;
       crouch += (grab ? 0.62 : ball ? 0.72 : reach ? -0.2 : spinTuck) - opening * 0.12;
     } else {
-      crouch += (input.tuck ? 0.42 : 0) + (input.brake ? 0.22 : 0);
+      crouch += (input.tuck && !skates ? 0.42 : 0) + (input.brake ? 0.22 : 0);
     }
     if (speed < 1.5) {
       crouch -= 0.17;

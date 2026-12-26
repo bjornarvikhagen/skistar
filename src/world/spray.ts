@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { U } from '../gfx';
 import { clamp, smooth } from '../math';
-import type { Ground } from './track';
+import type { Ground } from './mountain';
 
 /** A lumpy white cloud with soft edges. */
 function puffTexture() {

@@ -1,22 +1,60 @@
 import './style.css';
+import type * as THREE from 'three';
+import { clamp } from '../math';
 import { type Loadout, type Slot, saveGear } from '../skier/gear';
-import { TRACKS, type TrackDef } from '../world/track';
-import { allScreens, escapeHtml, gearSlots, number, type Result, resultCard, trackCard } from './html';
-import { drawRoute, type Route } from './route';
+import type { SkyKey } from '../world/looks';
+import type { Mountain } from '../world/mountain';
+import { PISTES } from '../world/pistes';
+import {
+  allScreens,
+  escapeHtml,
+  gearSlots,
+  type Hint,
+  hintText,
+  mapCard,
+  mapLines,
+  number,
+  pisteCard,
+  promptButton,
+  type Result,
+  resultCard,
+  skyName,
+} from './html';
+import { drawMap } from './piste-map';
 
-export type Screen = 'menu' | 'gear' | 'hud' | 'pause' | 'result' | 'none';
+export type Screen = 'menu' | 'gear' | 'hud' | 'pause' | 'map' | 'none';
+
+export type { Hint };
+
+/** Metres from the camera to someone you can still hear. */
+const HEARD_FROM = 9;
+
+/** Something the player can do right now. */
+export interface Action {
+  key: string;
+  label: string;
+  /** where in the world it is written; otherwise at the bottom of the screen */
+  at?: THREE.Vector3;
+  run(): void;
+}
 
 /** What the player can ask for by clicking. */
 export interface UiEvents {
-  select(track: number): void;
-  ride(track: number): void;
+  select(piste: number): void;
+  ride(piste: number): void;
+  /** start on foot by the lodge */
+  village(): void;
+  sky(sky: SkyKey): void;
+  /** the next time of day */
+  nextSky(): void;
+  /** leave the gear room or the map */
+  back(): void;
   screen(screen: Screen): void;
   gear(gear: Loadout): void;
   song(file: File): void;
   mute(): void;
   resume(): void;
   restart(): void;
-  next(): void;
   /** the mouse moved over a button, or a choice was made */
   tick(): void;
 }
@@ -29,10 +67,15 @@ const onClick = (selector: string, action: () => void) => {
 
 /** Everything drawn on top of the mountain. */
 export class UI {
-  /** the chosen track */
+  /** the chosen run */
   sel = 0;
   private screen: Screen = 'none';
-  private route!: Route;
+  private map;
+  private actions: Action[] = [];
+  private shownActions = '';
+  private shownHint = '';
+  private speaker?: THREE.Vector3;
+  private saysTimer = 0;
   private toastTimer = 0;
   /** what the numbers show now, to change the page only when needed */
   private shown = { score: '', speed: '', mult: '' };
@@ -40,15 +83,22 @@ export class UI {
   constructor(
     private on: UiEvents,
     private gear: Loadout,
+    private mountain: Mountain,
   ) {
     find('#ui').innerHTML = allScreens();
-    this.showTracks();
+    this.map = drawMap(mountain, 110, 300);
+    find('#route').innerHTML =
+      `${mapLines(this.map)}<circle id="dot" r="6" fill="#f4553a" stroke="#fff6e6" stroke-width="2.5"/>`;
+    this.showPistes();
     this.showGear();
     onClick('#b-gear', () => on.screen('gear'));
-    onClick('#b-done', () => on.screen('menu'));
+    onClick('#b-done', () => on.back());
+    onClick('#b-village', () => on.village());
+    onClick('#b-sky', () => on.nextSky());
     onClick('#b-mute', () => on.mute());
     onClick('#p-go', () => on.resume());
     onClick('#p-re', () => on.restart());
+    onClick('#p-map', () => on.screen('map'));
     onClick('#p-menu', () => on.screen('menu'));
     this.acceptSongs();
     for (const button of findAll('button')) {
@@ -93,16 +143,16 @@ export class UI {
 
   show(screen: Screen) {
     this.screen = screen;
-    for (const id of ['menu', 'gear', 'hud', 'pause', 'result']) {
+    for (const id of ['menu', 'gear', 'hud', 'pause', 'map']) {
       const isBehindPause = id === 'hud' && screen === 'pause';
       find(`#${id}`).classList.toggle('on', id === screen || isBehindPause);
     }
     if (screen === 'menu') {
-      this.showTracks();
+      this.showPistes();
     }
   }
 
-  /** The curtain between tracks, with a progress bar. Resolves when it is closed. */
+  /** The curtain between places, with a progress bar. Resolves when it is closed. */
   wipe(closed: boolean, progress = 0) {
     const curtain = find('#wipe');
     curtain.classList.toggle('off', !closed);
@@ -122,8 +172,9 @@ export class UI {
 
   // --- menu ---
 
-  private showTracks() {
-    find('.runs').innerHTML = TRACKS.map((track, i) => trackCard(track, i, i === this.sel)).join('');
+  private showPistes() {
+    const map = drawMap(this.mountain, 110, 200);
+    find('.runs').innerHTML = PISTES.map((piste, i) => pisteCard(piste, i, i === this.sel, map)).join('');
     findAll('.run').forEach((card, i) => {
       card.onclick = () => {
         this.mark(i);
@@ -131,17 +182,30 @@ export class UI {
       };
     });
   }
-  private mark(track: number) {
-    this.sel = track;
+  private mark(piste: number) {
+    this.sel = piste;
     findAll('.run').forEach((card, i) => {
-      card.classList.toggle('sel', i === track);
+      card.classList.toggle('sel', i === piste);
     });
   }
-  /** Chooses a track without riding it; past the last one comes the first. */
-  select(track: number) {
-    this.mark((track + TRACKS.length) % TRACKS.length);
+  /** Chooses a run without riding it; past the last one comes the first. */
+  select(piste: number) {
+    this.mark((piste + PISTES.length) % PISTES.length);
     this.on.select(this.sel);
     this.on.tick();
+  }
+  /** The time of day, on the menu button and on the map. */
+  showSky(sky: SkyKey) {
+    find('#b-sky').textContent = skyName(sky);
+    find('#map').innerHTML = mapCard(drawMap(this.mountain, 220, 420), sky);
+    onClick('#m-close', () => this.on.back());
+    for (const button of findAll('#map [data-sky]')) {
+      button.onclick = () => this.on.sky(button.dataset.sky as SkyKey);
+    }
+    for (const button of findAll('#map [data-go]')) {
+      const { go } = button.dataset;
+      button.onclick = () => (go === 'village' ? this.on.village() : this.on.ride(Number(go)));
+    }
   }
   showMute(muted: boolean) {
     find('#b-mute').textContent = muted ? 'Sound off' : 'Sound on';
@@ -181,14 +245,17 @@ export class UI {
 
   // --- riding ---
 
-  begin(track: TrackDef, help: boolean) {
-    this.route = drawRoute(track, 70, 300);
-    find('#route path').setAttribute('d', this.route.path);
-    find('#help').classList.toggle('off', !help);
+  begin() {
     find('#pops').innerHTML = '';
+    this.hideResult();
   }
-  hideHelp() {
-    find('#help').classList.add('off');
+  /** One thing to try, in the same lettering as the score. */
+  hint(hint: Hint | null) {
+    const now = hint ? hintText(hint) : '';
+    if (now !== this.shownHint) {
+      this.shownHint = now;
+      find('#hint').innerHTML = now;
+    }
   }
 
   count(text: string) {
@@ -221,15 +288,24 @@ export class UI {
     setTimeout(() => pop.remove(), 1500);
   }
 
-  hud(score: number, mult: number, flow: number, kmh: number, progress: number) {
-    this.write('score', '#score .show', number(Math.round(score)));
-    this.write('speed', '#speed span', String(Math.round(kmh)));
-    this.write('mult', '#flow b', `x${mult}`);
-    find('#flow').style.setProperty('--f', flow.toFixed(3));
-    const map = find('#route').getBoundingClientRect();
-    const [x, y] = this.route.at(Math.min(1, Math.max(0, progress)));
-    find('#dot').style.transform =
-      `translate(${map.left + (x / 70) * map.width}px,${map.top + (y / 300) * map.height}px)`;
+  /** The numbers while skiing. Without a `score` only the speed is shown, and without a `speed` nothing. */
+  hud(now: { score?: number; mult?: number; flow?: number; kmh?: number }) {
+    const hud = find('#hud');
+    hud.classList.toggle('scoring', now.score !== undefined);
+    hud.classList.toggle('moving', now.kmh !== undefined);
+    if (now.score !== undefined) {
+      this.write('score', '#score .show', number(Math.round(now.score)));
+      this.write('mult', '#flow b', `x${now.mult}`);
+      find('#flow').style.setProperty('--f', now.flow!.toFixed(3));
+    }
+    if (now.kmh !== undefined) {
+      this.write('speed', '#speed span', String(Math.round(now.kmh)));
+    }
+  }
+  /** Moves the dot on the map. */
+  youAreHere(x: number, s: number) {
+    const [px, py] = this.map.at(x, s);
+    find('#dot').setAttribute('transform', `translate(${px.toFixed(1)} ${py.toFixed(1)})`);
   }
   private write(what: keyof typeof this.shown, selector: string, text: string) {
     if (this.shown[what] !== text) {
@@ -238,13 +314,67 @@ export class UI {
     }
   }
 
+  /** What the player can do here: written on the thing itself, or at the bottom of the screen. */
+  prompt(actions: Action[], cam: THREE.Camera) {
+    this.actions = actions;
+    const now = actions.map(promptButton).join('');
+    if (now !== this.shownActions) {
+      this.shownActions = now;
+      find('#prompt').innerHTML = now;
+      for (const button of findAll('#prompt button')) {
+        button.onclick = () => {
+          this.act(button.dataset.key!);
+          button.blur();
+        };
+      }
+    }
+    findAll('#prompt button').forEach((button, i) => {
+      this.pin(button, actions[i].at, cam);
+    });
+    const isFar = !!this.speaker && this.speaker.distanceTo(cam.position) > HEARD_FROM;
+    find('#says').classList.toggle('on', !!this.speaker && !isFar);
+    this.pin(find('#says'), this.speaker, cam);
+  }
+  /** Writes something at a place in the world, but always on the screen. */
+  private pin(element: HTMLElement, at: THREE.Vector3 | undefined, cam: THREE.Camera) {
+    element.classList.toggle('pinned', !!at);
+    if (!at) {
+      element.style.translate = '';
+      return;
+    }
+    const { x, y, z } = at.clone().project(cam);
+    const behind = z > 1;
+    const px = clamp(behind ? 0.5 : x / 2 + 0.5, 0.16, 0.84) * innerWidth;
+    const py = clamp(behind ? 0.7 : 0.5 - y / 2, 0.12, 0.8) * innerHeight;
+    element.style.translate = `calc(${px.toFixed(1)}px - 50%) calc(${py.toFixed(1)}px - 100%)`;
+  }
+  /** Does what a key stands for right now. Returns false if it stands for nothing. */
+  act(key: string) {
+    const action = this.actions.find((one) => one.key === key);
+    action?.run();
+    return !!action;
+  }
+
+  /** Someone talks to the player; `at` is above their head. */
+  says(name: string, line: string, at: THREE.Vector3) {
+    this.speaker = at;
+    const says = find('#says');
+    says.innerHTML = `<b>${escapeHtml(name)}</b> ${escapeHtml(line)}`;
+    clearTimeout(this.saysTimer);
+    this.saysTimer = window.setTimeout(() => (this.speaker = undefined), 2200 + line.length * 55);
+  }
+
+  /** The results stay beside the game; it goes on meanwhile. */
   result(result: Result) {
     find('#result').innerHTML = resultCard(result);
+    find('#result').classList.add('on');
+    onClick('#r-ok', () => this.hideResult());
     onClick('#r-re', () => this.on.restart());
-    onClick('#r-menu', () => this.on.screen('menu'));
-    if (!result.isLastTrack) {
-      onClick('#r-next', () => this.on.next());
-    }
-    find('#r-re').focus();
+  }
+  hideResult() {
+    find('#result').classList.remove('on');
+  }
+  get showsResult() {
+    return find('#result').classList.contains('on');
   }
 }

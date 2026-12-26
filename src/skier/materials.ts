@@ -151,7 +151,14 @@ export function kitMaterial(
   { name, recolour, brightness = 0.5, roughness = 1, extra }: KitOptions,
   closeness: Closeness,
 ) {
-  const uniforms = { cA: colour(), cB: colour(), cC: colour(), uBase: { value: brightness } };
+  const uniforms = {
+    cA: colour(),
+    cB: colour(),
+    cC: colour(),
+    uBase: { value: brightness },
+    /** boots: nothing is drawn above this height, so that a stiff cuff doesn't cut through walking trousers */
+    uCuff: { value: 1 },
+  };
   const map = tex(`rider/${name}_col.webp`, { srgb: true });
   const normalMap = tex(`rider/${name}_nrm.webp`);
   const surface = tex(`rider/${name}_orm.webp`);
@@ -159,7 +166,8 @@ export function kitMaterial(
   const recolouring = {
     all: 'c=cA*clamp(l/uBase,.25,1.7);',
     bright: 'c=mix(c*.6,cA*1.,max(smoothstep(.18,.4,l),smoothstep(.19,.2,vB.y)));',
-    orange: 'float o=smoothstep(.10,.28,c.r-c.b); c=mix(c*.8,cA*clamp(l/uBase,.35,1.5),o);',
+    orange:
+      'if(vB.y>uCuff) discard; float o=smoothstep(.10,.28,c.r-c.b); c=mix(c*.8,cA*clamp(l/uBase,.35,1.5),o);',
     goggles: `float o=smoothstep(.10,.26,c.r-c.b)*(1.-vK.y); gLens=o; float up=clamp((vB.y-.09)/.06,0.,1.); vec3 lens=mix(cB,cA,clamp(up+dot(normalize(vViewPosition),normalize(vNormal))*-.35+.2,0.,1.)); c=mix(mix(cC,cC*.10+.015,vK.y),lens,o);`,
   }[recolour];
   const material = onBody(
@@ -180,7 +188,8 @@ export function kitMaterial(
       vert: {
         '#include <begin_vertex>': `#include <begin_vertex>\n vB=position; vK=${recolour === 'goggles' ? 'color' : 'vec3(1.)'};`,
       },
-      fragHead: 'varying vec3 vB; varying vec3 vK; uniform vec3 cA,cB,cC; uniform float uBase; float gLens;',
+      fragHead:
+        'varying vec3 vB; varying vec3 vK; uniform vec3 cA,cB,cC; uniform float uBase, uCuff; float gLens;',
       frag: {
         '#include <color_fragment>': `{ vec3 c=diffuseColor.rgb; float l=dot(c,vec3(.3,.59,.11)); gLens=0.; ${recolouring} diffuseColor.rgb=c; }`,
         '#include <roughnessmap_fragment>':
@@ -199,10 +208,19 @@ export function kitMaterial(
  * Photo skin. Light goes a little way into skin and comes out redder, so the edge of a shadow glows and nothing gets
  * quite black. Pores and fine lines break up the shine, which is strongest on forehead, nose and lips.
  */
-export function skinMaterial(closeness: Closeness) {
-  return onBody(
+export function skinMaterial(closeness: Closeness, someoneElse?: THREE.Texture) {
+  // the others can blink and talk; the rider's face has none of the shapes for it
+  const face = { uBlink: { value: 0 }, uTalk: { value: 0 } };
+  const lively = {
+    vertHead: 'varying vec3 vB, vBN; attribute vec3 blink, talk; uniform float uBlink, uTalk;',
+    vert: {
+      '#include <begin_vertex>':
+        '#include <begin_vertex>\n vB=position; vBN=normal; transformed+=blink*uBlink+talk*uTalk;',
+    },
+  };
+  const material = onBody(
     new THREE.MeshPhysicalMaterial({
-      map: tex('rider/face_col.webp', { srgb: true }),
+      map: someoneElse ?? tex('rider/face_col.webp', { srgb: true }),
       roughness: 0.5,
       specularIntensity: 0.75,
       sheen: 0.25,
@@ -211,10 +229,11 @@ export function skinMaterial(closeness: Closeness) {
     }),
     closeness,
     {
-      uniforms: { tPores: { value: tex('rider/pores.webp') } },
+      uniforms: { tPores: { value: tex('rider/pores.webp') }, ...face },
       sun: KEEP_SUN,
       vertHead: 'varying vec3 vB, vBN;',
       vert: { '#include <begin_vertex>': '#include <begin_vertex>\n vB=position; vBN=normal;' },
+      ...(someoneElse && lively),
       fragHead: `varying vec3 vB, vBN; uniform sampler2D tPores; float gPore; ${SUN}`,
       frag: {
         '#include <color_fragment>': /* glsl */ `
@@ -236,6 +255,70 @@ export function skinMaterial(closeness: Closeness) {
       },
     },
   );
+  material.userData.uniforms = face;
+  return material;
+}
+
+/** Bare hands. They hang loosely, and can close around a handle or open up. */
+export function handMaterial(closeness: Closeness, tone: THREE.Color) {
+  const uniforms = { uMug: { value: 0 }, uOpen: { value: 0 } };
+  const material = onBody(
+    new THREE.MeshPhysicalMaterial({
+      color: tone,
+      vertexColors: true,
+      roughness: 0.55,
+      specularIntensity: 0.6,
+      sheen: 0.2,
+      sheenColor: new THREE.Color(0xffc3a8),
+    }),
+    closeness,
+    {
+      uniforms,
+      vertHead: 'attribute vec3 mug, open; uniform float uMug, uOpen; varying vec3 vB;',
+      vert: {
+        '#include <begin_vertex>':
+          '#include <begin_vertex>\n vB=position; transformed+=mug*uMug+open*uOpen*(1.-uMug);',
+      },
+      fragHead: 'varying vec3 vB;',
+      frag: {
+        '#include <color_fragment>':
+          '#include <color_fragment>\n diffuseColor.rgb*=vec3(.86,.79,.75)*(.92+.16*vnoise(vB.xy*170.+vB.z*90.));',
+      },
+    },
+  );
+  return { material, uniforms };
+}
+
+/** A whole head of hair, for people without a hat. Under a hat only what comes out below it is drawn. */
+export function hairMaterial(closeness: Closeness, strands: THREE.Texture) {
+  const uniforms = { cHair: colour(), tStrands: { value: strands }, uUnderHat: { value: 0 } };
+  const material = onBody(
+    new THREE.MeshStandardMaterial({ roughness: 0.55, side: THREE.DoubleSide, alphaToCoverage: true }),
+    closeness,
+    {
+      uniforms,
+      vertHead: 'varying vec3 vB; varying vec2 vHairUv; varying float vRim; uniform float uUnderHat;',
+      vert: {
+        // vRim: how far above the rim of the hat. Up there hair is pressed to the head.
+        '#include <begin_vertex>': /* glsl */ `#include <begin_vertex>
+        { vB=position; vHairUv=uv; vRim=position.y-mix(.158,.108,smoothstep(-.09,.09,position.z));
+          float r=length(position.xz), flat_=min(r,mix(.074,.082,smoothstep(.03,.09,abs(position.z)))); 
+          transformed.xz*=mix(1.,flat_/max(r,1e-4),uUnderHat*smoothstep(-.045,.0,vRim)); }`,
+      },
+      fragHead:
+        'varying vec3 vB; varying vec2 vHairUv; varying float vRim; uniform vec3 cHair; uniform sampler2D tStrands; uniform float uUnderHat; float gStrand;',
+      frag: {
+        '#include <map_fragment>': /* glsl */ `
+        if(uUnderHat>.5&&vRim>.012) discard;
+        vec4 strand=texture2D(tStrands,vHairUv); gStrand=strand.r;
+        diffuseColor.a=clamp((strand.a-.42)/max(fwidth(strand.a),.001)+.5,0.,1.); if(diffuseColor.a<.02) discard;
+        diffuseColor.rgb=cHair*(.30+1.35*strand.r*strand.r*1.6)*mix(.72,1.12,smoothstep(.02,.22,vB.y));
+        if(!gl_FrontFacing) diffuseColor.rgb*=.55;`,
+        '#include <roughnessmap_fragment>': 'float roughnessFactor=clamp(roughness+(.5-gStrand)*.5,.32,.9);',
+      },
+    },
+  );
+  return { material, uniforms };
 }
 
 /** Head hair: ribbons with painted strands that shine along their length and sway with the movement. */
@@ -330,10 +413,10 @@ export function knitMaterial(ribbed: boolean, closeness: Closeness) {
   return { material, uniforms };
 }
 
-export function eyeMaterial(closeness: Closeness) {
+export function eyeMaterial(closeness: Closeness, someoneElse?: THREE.Texture) {
   return onBody(
     new THREE.MeshPhysicalMaterial({
-      map: tex('rider/eye_col.webp', { srgb: true }),
+      map: someoneElse ?? tex('rider/eye_col.webp', { srgb: true }),
       roughness: 0.12,
       clearcoat: 1,
       clearcoatRoughness: 0.03,
@@ -343,15 +426,35 @@ export function eyeMaterial(closeness: Closeness) {
 }
 
 /** Lashes and brows. */
-export function browMaterial() {
-  return patch(
+export function browMaterial(someoneElse?: THREE.Texture) {
+  const uniforms = { uBlink: { value: 0 } };
+  const material = patch(
     new THREE.MeshStandardMaterial({
-      map: tex('rider/hair.webp', { srgb: true }),
+      map: someoneElse ?? tex('rider/hair.webp', { srgb: true }),
       color: 0x6b5140,
       roughness: 0.8,
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
     }),
+    someoneElse && {
+      uniforms,
+      vertHead: 'attribute vec3 blink; uniform float uBlink;',
+      vert: { '#include <begin_vertex>': '#include <begin_vertex>\n transformed+=blink*uBlink;' },
+    },
   );
+  material.userData.uniforms = uniforms;
+  return material;
 }
+
+/** Glazed stoneware: speckled, and bare clay at the foot. */
+export const mugMaterial = () =>
+  patch(new THREE.MeshPhysicalMaterial({ color: 0xe9e2d2, roughness: 0.35, clearcoat: 0.6 }), {
+    vertHead: 'varying vec3 vB;',
+    vert: { '#include <begin_vertex>': '#include <begin_vertex>\n vB=position;' },
+    fragHead: 'varying vec3 vB;',
+    frag: {
+      '#include <color_fragment>':
+        '{ float dots=step(.80,vnoise(vec2(atan(vB.x+.062,vB.z)*22.,vB.y*520.))); diffuseColor.rgb=mix(diffuseColor.rgb*(1.-.45*dots),vec3(.42,.27,.18),1.-smoothstep(-.036,-.032,vB.y)); }',
+    },
+  });

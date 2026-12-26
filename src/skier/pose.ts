@@ -12,6 +12,8 @@ export interface Pose {
   /** pushing off with the poles */
   push: number;
   tuck: number;
+  /** skis in a V, stepping uphill */
+  climb: number;
   brake: number;
   cheer: number;
   /** off balance after a bad landing */
@@ -31,6 +33,20 @@ export interface Pose {
   grab: number;
   mute: number;
   tail: number;
+
+  // off the skis, see onfoot.ts
+  /** on foot: standing, or walking when the root moves */
+  walk: number;
+  /** on a chair or bench, see `seat` */
+  sit: number;
+  dance: number;
+  /** hands move along with what is said */
+  talk: number;
+  /** hands towards a fire */
+  warm: number;
+  /** a mug in the right hand, and a sip now and then */
+  mug: number;
+  wave: number;
 }
 
 export const restPose = (): Pose => ({
@@ -41,6 +57,7 @@ export const restPose = (): Pose => ({
   idle: 0,
   push: 0,
   tuck: 0,
+  climb: 0,
   brake: 0,
   cheer: 0,
   wobble: 0,
@@ -52,6 +69,13 @@ export const restPose = (): Pose => ({
   grab: 0,
   mute: 0,
   tail: 0,
+  walk: 0,
+  sit: 0,
+  dance: 0,
+  talk: 0,
+  warm: 0,
+  mug: 0,
+  wave: 0,
 });
 
 /** Where getting up after a fall begins. */
@@ -69,4 +93,11 @@ export const FALLEN: Partial<Pose> = {
   reach: 0,
   land: 0,
   grab: 0,
+  walk: 0,
+  sit: 0,
+  dance: 0,
+  talk: 0,
+  warm: 0,
+  mug: 0,
+  wave: 0,
 };

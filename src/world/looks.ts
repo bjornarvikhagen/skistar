@@ -1,9 +1,17 @@
 import * as THREE from 'three';
-import type { SkyKey } from './track';
+
+export type SkyKey = 'day' | 'golden' | 'dusk';
+export const SKIES: { key: SkyKey; name: string }[] = [
+  { key: 'day', name: 'Midday' },
+  { key: 'golden', name: 'Golden hour' },
+  { key: 'dusk', name: 'Dusk' },
+];
 
 /** The light of a time of day. */
 export interface Look {
   sun: THREE.Color;
+  /** where the sun is, in radians: 0 is straight down the mountain, positive to the right */
+  azimuth: number;
   /** lowest the sun may stand, in radians */
   minEl: number;
   exposure: number;
@@ -18,6 +26,7 @@ export interface Look {
 export const LOOKS: Record<SkyKey, Look> = {
   day: {
     sun: new THREE.Color(1, 0.955, 0.88).multiplyScalar(8.4),
+    azimuth: 0.95,
     minEl: 0,
     exposure: 0.42,
     fog: 0.00052,
@@ -28,6 +37,7 @@ export const LOOKS: Record<SkyKey, Look> = {
   },
   golden: {
     sun: new THREE.Color(1, 0.74, 0.45).multiplyScalar(9.5),
+    azimuth: -0.62,
     minEl: 0.27,
     exposure: 0.5,
     fog: 0.00075,
@@ -38,6 +48,7 @@ export const LOOKS: Record<SkyKey, Look> = {
   },
   dusk: {
     sun: new THREE.Color(1, 0.56, 0.46).multiplyScalar(6.4),
+    azimuth: 0.5,
     minEl: 0.24,
     exposure: 0.62,
     fog: 0.00068,

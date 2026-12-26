@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { patch } from '../../gfx';
+import { LENGTH } from '../pistes';
 import type { Site } from './site';
 
 const HALF_WIDTH = 9.5;
 const HEIGHT = 6.2;
 
-/** The inflated arch over the finish line, breathing to the beat. */
-export function addFinishArch(site: Site) {
-  const { track } = site;
+/** The inflated arches over the finish lines, breathing to the beat. */
+export function addFinishArches(site: Site) {
   const path = [new THREE.Vector3(-HALF_WIDTH, -0.8, 0)];
   for (let i = 0; i <= 14; i++) {
     const angle = Math.PI * (1 - i / 14);
@@ -16,17 +16,18 @@ export function addFinishArch(site: Site) {
     path.push(new THREE.Vector3(across * HALF_WIDTH, 1.6 + Math.sin(angle) ** 0.6 * (HEIGHT - 1.6), 0));
   }
   path.push(new THREE.Vector3(HALF_WIDTH, -0.8, 0));
-  const arch = new THREE.Mesh(
-    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path), 120, 0.85, 28),
-    patch(new THREE.MeshPhysicalMaterial({ map: banner(), roughness: 0.42, clearcoat: 0.25 }), {
-      vert: {
-        '#include <begin_vertex>':
-          '#include <begin_vertex>\n transformed+=normal*(.03*uBeat+.02*sin(uTime*2.+position.x));',
-      },
-    }),
-  );
-  arch.position.copy(site.spot(track.centre(track.def.length), track.def.length));
-  site.add(arch);
+  const shape = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path), 120, 0.85, 28);
+  const cloth = patch(new THREE.MeshPhysicalMaterial({ map: banner(), roughness: 0.42, clearcoat: 0.25 }), {
+    vert: {
+      '#include <begin_vertex>':
+        '#include <begin_vertex>\n transformed+=normal*(.03*uBeat+.02*sin(uTime*2.+position.x));',
+    },
+  });
+  for (const piste of site.mountain.pistes) {
+    const arch = new THREE.Mesh(shape, cloth);
+    arch.position.copy(site.spot(piste.centre(LENGTH), LENGTH));
+    site.add(arch);
+  }
 }
 
 /** Wraps around the tube: stripes at both ends, and the word twice so it reads from both directions. */

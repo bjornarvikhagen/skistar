@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { tex } from '../gfx';
 import { SKY_AT, type SkyUniforms } from './sky';
-import type { TrackDef } from './track';
 
 /** The size of the real map, and the height that white stands for, in metres. */
 const SPAN = 47700;
 const TOP = 2000;
+/** Where on that map we are (0 to 1), which way is downhill (radians from north), and the height of the summit. */
+const HERE = { x: 0.735, y: 0.66, heading: -1.75, altitude: 1060 };
 /** Everything here is kilometres away, so it is squeezed into the very back of the depth buffer. */
 const FAR_Z = `gl_Position.z=(.9992+.0007*clamp(length(wp.xyz-cameraPosition)/60000.,0.,1.))*gl_Position.w;`;
 
@@ -16,7 +17,7 @@ export interface Heights {
   at(x: number, y: number): number;
 }
 let heights: Promise<Heights> | undefined;
-/** The height map is the same for every track, so it is read only once. */
+/** The height map is read only once. */
 export function loadHeights() {
   heights ??= readHeights();
   return heights;
@@ -61,17 +62,17 @@ async function readHeights(): Promise<Heights> {
   return { texture, at: (x, y) => height[nearest(y) * size + nearest(x)] };
 }
 
-/** The Lyngen Alps and the fjord around the track, from real elevation data. */
-export function makeMountains({ map }: TrackDef, { texture, at }: Heights, uniforms: SkyUniforms) {
-  // the track may start higher than the real mountain, but never inside it
-  const altitude = Math.max(map.altitude, at(map.x, map.y) * 1.05 + 90);
+/** The Lyngen Alps and the fjord around our mountain, from real elevation data. */
+export function makePeaks({ texture, at }: Heights, uniforms: SkyUniforms) {
+  // our mountain may be higher than the real mountain, but never inside it
+  const altitude = Math.max(HERE.altitude, at(HERE.x, HERE.y) * 1.05 + 90);
   const material = new THREE.ShaderMaterial({
     uniforms: {
       ...uniforms,
       tH: { value: texture },
       tCliff: { value: tex('cliff_col.jpg', { srgb: true }) },
       tDetail: { value: tex('snow_rough.jpg') },
-      uAt: { value: new THREE.Vector3(map.x, map.y, map.heading) },
+      uAt: { value: new THREE.Vector3(HERE.x, HERE.y, HERE.heading) },
       uAlt: { value: altitude },
     },
     vertexShader: /* glsl */ `uniform sampler2D tH; uniform vec3 uAt; uniform float uAlt; varying vec2 vM; varying vec3 vW;
@@ -114,7 +115,7 @@ export function makeMountains({ map }: TrackDef, { texture, at }: Heights, unifo
       vec3 h=mix(uFog,uFogSun,pow(max(dot(V,uSun),0.),6.));
       gl_FragColor=vec4(mix(col,h,f),1.); }`,
   });
-  return new Mountains(map, altitude, material);
+  return new Peaks(altitude, material);
 }
 
 /** Squares of land along each side of the map, and steps along each side of a square. */
@@ -122,11 +123,12 @@ const TILES = 10;
 const STEPS = 64;
 
 /** The land in squares, so that only those in front of the camera have to be drawn. */
-export class Mountains {
+export class Peaks {
   readonly group = new THREE.Group();
   private tiles: { mesh: THREE.Mesh; bounds: THREE.Sphere }[] = [];
 
-  constructor({ x, y, heading }: TrackDef['map'], altitude: number, material: THREE.Material) {
+  constructor(altitude: number, material: THREE.Material) {
+    const { x, y, heading } = HERE;
     const index = tileIndex();
     const size = SPAN / TILES;
     const radius = size * Math.SQRT1_2 + TOP;

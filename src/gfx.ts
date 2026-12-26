@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { INDOORS, LIGHT_ROOM, ROOM } from './indoors';
 
 /** Uniforms shared by every material, so light, haze and music stay in step. */
 export const U = {
@@ -14,6 +15,7 @@ export const U = {
   uBody: { value: new THREE.Vector3(0, -1e4, 0) },
   uSkis: { value: [new THREE.Vector3(0, -1e4, 0), new THREE.Vector3(0, -1e4, 0)] },
   uSkiAlong: { value: [new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, 1)] },
+  ...ROOM,
 };
 
 const HEAD = /* glsl */ `
@@ -54,7 +56,7 @@ function swap(src: string, s: Swap = {}) {
   return src;
 }
 
-/** Extends a built-in material: haze and shared uniforms for all, plus whatever the caller adds. */
+/** Extends a built-in material: haze, the light of the lodge and shared uniforms for all, plus whatever the caller adds. */
 export function patch<T extends THREE.Material>(mat: T, p: Patch = {}): T {
   // same shader text, same program: only the uniforms differ
   const id = JSON.stringify([p.vertHead, p.vert, p.fragHead, p.frag, p.sun]);
@@ -82,6 +84,8 @@ export function patch<T extends THREE.Material>(mat: T, p: Patch = {}): T {
     }
     f = swap(f, p.frag);
     f = f.replace('#include <common>', `#include <common>\n${HEAD}\n${p.fragHead ?? ''}`);
+    f = f.replace('void main() {', `${INDOORS}\nvoid main() {`);
+    f = f.replace('vec3 totalDiffuse =', LIGHT_ROOM);
     f = f.replace(
       '#include <opaque_fragment>',
       '#include <opaque_fragment>\n gl_FragColor.rgb=haze(gl_FragColor.rgb,vWPos);',

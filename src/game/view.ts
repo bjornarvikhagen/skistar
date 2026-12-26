@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clamp } from '../math';
 import type { Look } from '../world/looks';
-import type { Ground } from '../world/track';
+import type { Ground } from '../world/mountain';
 import { Post } from './post';
 import { Resolution } from './resolution';
 

@@ -229,3 +229,29 @@ export function makePoles(shadows: boolean): Record<Side, THREE.Group> {
   };
   return { L: pole('L'), R: pole('R') };
 }
+
+let mugShape: THREE.BufferGeometry | undefined;
+
+/** A mug whose handle is at the origin, so that it can hang in a fist. Up is +y. */
+export function makeMug(material: THREE.Material) {
+  const outline: [number, number][] = [
+    [0, -0.042],
+    [0.03, -0.042],
+    [0.035, -0.038],
+    [0.0385, -0.02],
+    [0.04, 0.02],
+    [0.0405, 0.044],
+    [0.0385, 0.0465],
+    [0.0365, 0.044],
+    [0.036, 0.026],
+    [0, 0.026], // the drink
+  ];
+  mugShape ??= mergeGeometries([
+    new THREE.LatheGeometry(
+      outline.map(([r, y]) => new THREE.Vector2(r, y)),
+      28,
+    ).translate(-0.062, 0, 0),
+    new THREE.TorusGeometry(0.024, 0.0055, 8, 16, Math.PI).rotateZ(-Math.PI / 2).translate(-0.024, 0, 0),
+  ]);
+  return new THREE.Mesh(mugShape, material);
+}

@@ -1,14 +1,13 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { patch } from '../../gfx';
+import { LENGTH, LIFT_BOTTOM, LIFT_X } from '../pistes';
 import { addBunting } from './bunting';
+import { merge } from './merge';
 import type { Site } from './site';
 
-/** Wooden cabins at the start and the finish, with bunting across the piste. */
+/** Small wooden cabins on the summit and in the village, with bunting across the starts and finishes. */
 export function addCabins(site: Site) {
-  const { track } = site;
-  const end = track.def.length;
-  const side = -site.openSide;
   const put = (cabin: THREE.Group, x: number, s: number, turn: number, height: number, r: number) => {
     cabin.position.copy(site.spot(x, s, 0.1));
     cabin.rotation.y = turn;
@@ -16,12 +15,17 @@ export function addCabins(site: Site) {
     site.shade(x, s, height, r);
     site.obstacles.push({ x, z: -s, r, top: Infinity, hitBy: 'Knocked on the cabin' });
   };
-  put(makeCabin(site, 7, 6, 2.9), track.centre(-22) + side * 25, -22, side * -0.5, 5, 3.6);
-  put(makeCabin(site, 12, 9, 4.6), track.centre(end + 62) + side * 30, end + 62, side * -0.75, 8, 6);
-  put(makeCabin(site, 6, 5, 2.7), track.centre(end + 84) - side * 29, end + 84, side * 0.6, 5, 3.4);
-  for (const s of [-6, end + 30]) {
-    const x = track.centre(s);
-    addBunting(site, site.spot(x - 17, s, 5), site.spot(x + 17, s, 5));
+  put(makeCabin(site, 7, 6, 2.9), 40, -34, 0.35, 5, 3.6);
+  put(makeCabin(site, 6, 5, 2.7), -74, LENGTH + 92, -0.9, 5, 3.4);
+  put(makeCabin(site, 7, 6, 2.9), -52, LENGTH + 128, 0.3, 5, 3.6);
+  put(makeCabin(site, 5, 4.4, 2.5), -84, LENGTH + 58, Math.PI / 2 - 0.2, 4, 2.9);
+  put(makeCabin(site, 6, 5, 2.7), 26, LENGTH + 134, -0.35, 5, 3.4);
+  put(makeCabin(site, 3.2, 3, 2.3), LIFT_X - 8, LIFT_BOTTOM - 5, Math.PI / 2, 3, 1.9);
+  for (const piste of site.mountain.pistes) {
+    for (const s of [14, LENGTH + 22]) {
+      const x = piste.centre(s);
+      addBunting(site, site.spot(x - 13, s, 5), site.spot(x + 13, s, 5));
+    }
   }
 }
 
@@ -87,5 +91,5 @@ function makeCabin({ wood, settledSnow }: Site, width: number, depth: number, he
     add(timber(0.08, 1.15, 1.3), trim, x, y, 0);
     add(timber(0.1, 0.95, 1.05), light, x + side * 0.01, y, 0);
   }
-  return cabin;
+  return merge(cabin);
 }
