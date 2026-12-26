@@ -10,13 +10,19 @@ const jitter = () => Math.random() - 0.5;
 /** Rounds up or down at random, so that a fraction per frame adds up to the right number. */
 const roundRandomly = (n: number) => Math.floor(n + Math.random());
 
+/** What the snow needs to know about a skier. */
+type Plough = Pick<
+  Skier,
+  'pos' | 's' | 'vel' | 'speed' | 'model' | 'edge' | 'skid' | 'compress' | 'grounded' | 'crashed' | 'rising'
+>;
+
 /** What skis and bodies do to the snow: grains, powder and the tracks left behind. */
 export class SnowEffects {
   readonly spray = new Spray();
   readonly trails = new Trails();
 
   /** Call once a frame for each skier. */
-  plough(skier: Skier, track: Slope, dt: number, leavesTracks: boolean) {
+  plough(skier: Plough, track: Slope, dt: number, leavesTracks: boolean) {
     const { speed, model } = skier;
     const turn = model.root.quaternion;
     const touching = skier.grounded && !skier.crashed && speed >= 0.4;
@@ -25,7 +31,9 @@ export class SnowEffects {
     model.feet.forEach((foot, i) => {
       const at = foot.clone().applyQuaternion(turn).add(skier.pos);
       if (!touching) {
-        this.trails.lift(i);
+        if (leavesTracks) {
+          this.trails.lift(i);
+        }
         return;
       }
       if (leavesTracks) {
@@ -43,7 +51,7 @@ export class SnowEffects {
     }
   }
 
-  private fromSki(skier: Skier, at: THREE.Vector3, force: number, dt: number) {
+  private fromSki(skier: Plough, at: THREE.Vector3, force: number, dt: number) {
     const turn = skier.model.root.quaternion;
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(turn);
     const back = new THREE.Vector3(0, 0, 0.55).applyQuaternion(turn);
@@ -66,7 +74,7 @@ export class SnowEffects {
     }
   }
 
-  private fromBody({ pos, vel, speed }: Skier, dt: number) {
+  private fromBody({ pos, vel, speed }: Plough, dt: number) {
     for (let left = roundRandomly(dt * speed * 7); left > 0; left--) {
       const grain = Math.random() < 0.7;
       this.spray.emit(
