@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { clamp } from '../math';
-import type { Landing, Skier } from '../skier/skier';
+import type { Landing, Ride, Skier } from '../skier/skier';
 import type { Piste } from '../world/mountain';
 import { LENGTH } from '../world/pistes';
 import type { Near } from './collisions';
@@ -49,6 +49,7 @@ export class Run {
   private alreadyShaved = new Set<object>();
   private topSpeed = 0;
   private longestAir = 0;
+  private railMetres = 0;
   private bestTrick = { name: 'None yet', points: 0 };
 
   constructor(
@@ -118,6 +119,34 @@ export class Run {
     if (stomped) {
       this.on.confetti(this.skier.pos, this.skier.vel, 36);
     }
+  }
+
+  /** A rail or a box, from one end towards the other. */
+  slide({ kind, metres, spins, sideways }: Ride) {
+    if (metres < 2) {
+      return;
+    }
+    this.railMetres += metres;
+    const points = (metres * 28 + 130 * spins) * (sideways ? 1.6 : 1);
+    const scored = this.add(points, 0.05 + Math.min(points, 1200) / 9000);
+    const name = `${sideways ? 'Across the' : 'Along the'} ${kind}${spins ? ` + ${nameFrom(SPINS, spins)}` : ''}`;
+    if (scored > this.bestTrick.points) {
+      this.bestTrick = { name, points: scored };
+    }
+    this.on.pop(name, `+${scored.toLocaleString('en')}, ${Math.round(metres)} m`, sideways ? 'great' : '');
+    this.on.clap(sideways ? 2 : 1);
+  }
+
+  /** An avalanche gave up behind the skier; `closest` is how near it came, in metres. */
+  outrun(closest: number) {
+    const points = 1200 + 40 * clamp(60 - closest, 0, 60);
+    const scored = this.add(points, 0.3);
+    if (scored > this.bestTrick.points) {
+      this.bestTrick = { name: 'Outran an avalanche', points: scored };
+    }
+    this.on.pop('Outran it!', `+${scored.toLocaleString('en')}, ${Math.round(closest)} m ahead`, 'great');
+    this.on.clap(4);
+    this.on.confetti(this.skier.pos, this.skier.vel, 80);
   }
 
   crash(why: string) {
@@ -213,6 +242,7 @@ export class Run {
       ['Best trick', points ? `${name}, ${points.toLocaleString('en')}` : name],
       ['Gates', `${this.gatesHit} of ${this.piste.gates.length}`],
       ['Close shaves', String(this.closeShaves)],
+      ...(this.railMetres ? [['On rails', `${Math.round(this.railMetres)} m`] as [string, string]] : []),
       ['Longest air', `${this.longestAir.toFixed(1)} s`],
       ['Top speed', `${Math.round(this.topSpeed * 3.6)} km/h`],
       ['Time', `${Math.floor(this.time / 60)}:${seconds}`],

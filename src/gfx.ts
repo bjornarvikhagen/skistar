@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { INDOORS, LIGHT_ROOM, ROOM } from './indoors';
+import { LAMPLIGHT, LAMPS_ON, NIGHT_LIGHTS } from './lamplight';
 
 /** Uniforms shared by every material, so light, haze and music stay in step. */
 export const U = {
@@ -11,11 +12,16 @@ export const U = {
   uFog: { value: new THREE.Color(0.7, 0.8, 1) },
   uFogSun: { value: new THREE.Color(1, 0.9, 0.7) },
   uFogDen: { value: 0.0009 },
+  /** 0 by day, 1 at night; 0 for a blue sky, 1 for a grey one; how thick it snows, 0 to 1 */
+  uNight: { value: 0 },
+  uCloud: { value: 0 },
+  uSnowing: { value: 0 },
   /** the hips of the skier in front, and the middles and directions of the two skis: they keep skylight off the snow */
   uBody: { value: new THREE.Vector3(0, -1e4, 0) },
   uSkis: { value: [new THREE.Vector3(0, -1e4, 0), new THREE.Vector3(0, -1e4, 0)] },
   uSkiAlong: { value: [new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, 1)] },
   ...ROOM,
+  ...NIGHT_LIGHTS,
 };
 
 const HEAD = /* glsl */ `
@@ -84,8 +90,8 @@ export function patch<T extends THREE.Material>(mat: T, p: Patch = {}): T {
     }
     f = swap(f, p.frag);
     f = f.replace('#include <common>', `#include <common>\n${HEAD}\n${p.fragHead ?? ''}`);
-    f = f.replace('void main() {', `${INDOORS}\nvoid main() {`);
-    f = f.replace('vec3 totalDiffuse =', LIGHT_ROOM);
+    f = f.replace('void main() {', `${INDOORS}\n${LAMPLIGHT}\nvoid main() {`);
+    f = f.replace('vec3 totalDiffuse =', `${LAMPS_ON}\n${LIGHT_ROOM}`);
     f = f.replace(
       '#include <opaque_fragment>',
       '#include <opaque_fragment>\n gl_FragColor.rgb=haze(gl_FragColor.rgb,vWPos);',

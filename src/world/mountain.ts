@@ -12,12 +12,14 @@ import {
   LIMITS,
   LINKS,
   type LinkDef,
+  PARK,
   PISTES,
   type PisteDef,
   SEED,
   SUMMIT,
   VILLAGE,
 } from './pistes';
+import { RAIL_HEIGHT, Rail } from './rails';
 
 /** Small, medium and big: height, length and width in metres. */
 const KICK = [
@@ -25,8 +27,10 @@ const KICK = [
   { h: 0.9, len: 9.5, w: 7 },
   { h: 1.3, len: 12, w: 8 },
 ];
+/** how the jumps bend upwards */
+const CURVE = 2.1;
 export interface Jump {
-  /** which piste it is on */
+  /** which piste it is on, or -1 in the park */
   piste: number;
   s: number;
   x: number;
@@ -34,6 +38,8 @@ export interface Jump {
   len: number;
   w: number;
   size: number;
+  /** how much steeper it gets towards the end: 1 for a straight ramp */
+  curve: number;
 }
 export interface Gate {
   piste: number;
@@ -60,6 +66,8 @@ export interface Slope {
   deep: Ground;
   /** x of the middle of the nearest run */
   middle: Ground;
+  /** what can be slid on */
+  readonly rails: readonly Rail[];
   /** metres past the edge of the ski area: negative to the left, positive to the right, 0 inside */
   beside: Ground;
 }
@@ -71,6 +79,7 @@ export const FLAT: Slope = {
   deep: () => 0,
   middle: () => 0,
   beside: () => 0,
+  rails: [],
 };
 
 /** One value for every metre down the mountain, read smoothly in between. */
@@ -174,6 +183,7 @@ export class Piste extends Strip {
       x: this.centre(s) + off,
       ...KICK[size],
       size,
+      curve: CURVE,
     }));
     this.placeGates();
   }
@@ -248,6 +258,29 @@ class Link extends Strip {
   }
 }
 
+/** The strip with the rails. */
+class Park extends Strip {
+  constructor(run: Piste) {
+    super();
+    const line = through(PARK.line);
+    this.middles.fill(line);
+    this.halves.fill(() => PARK.half);
+    // as steep as the run beside it, without that run's bumps
+    const reach = 55;
+    this.heights.fill((s) => {
+      let sum = 0;
+      for (let d = -reach; d <= reach; d += 5) {
+        sum += run.heights.at(s + d);
+      }
+      return sum / ((2 * reach) / 5 + 1);
+    });
+  }
+  missing(s: number) {
+    const { from, to } = PARK;
+    return 200 * (1 - smooth(from, from + 45, s) * (1 - smooth(to - 45, to, s)));
+  }
+}
+
 /** Distance to an open place: negative inside. */
 function outside({ left, right, from, to }: AreaDef, x: number, s: number) {
   const dx = Math.max(left - x, x - right);
@@ -259,6 +292,8 @@ function outside({ left, right, from, to }: AreaDef, x: number, s: number) {
 export class Mountain implements Slope {
   readonly pistes: Piste[];
   readonly links: Link[];
+  readonly park: Park;
+  readonly rails: Rail[];
   readonly jumps: Jump[];
   readonly gates: Gate[];
   private strips: Strip[];
@@ -282,8 +317,25 @@ export class Mountain implements Slope {
     });
     this.pistes = PISTES.map((def, i) => new Piste(def, i, this.base));
     this.links = LINKS.map((def) => new Link(def, this.pistes));
-    this.strips = [...this.pistes, ...this.links];
-    this.jumps = this.pistes.flatMap((piste) => piste.jumps);
+    this.park = new Park(this.pistes[PARK.beside]);
+    this.strips = [...this.pistes, ...this.links, this.park];
+    this.rails = PARK.rails.map((def) => {
+      const end = (s: number) => {
+        const x = this.park.centre(s) + def.off;
+        return { x, y: this.ground(x, s) + RAIL_HEIGHT, s };
+      };
+      return new Rail(def, end(def.s), end(def.s + def.length));
+    });
+    const inPark = { piste: -1, size: 2 };
+    this.jumps = [
+      ...this.pistes.flatMap((piste) => piste.jumps),
+      { ...inPark, ...PARK.jump, x: this.park.centre(PARK.jump.s), curve: CURVE },
+      // a small ramp in front of every rail
+      ...this.rails.map(({ from, kind }) => {
+        const w = kind === 'box' ? 1.7 : 1.3;
+        return { ...inPark, s: from.s - 0.35, x: from.x, h: RAIL_HEIGHT + 0.05, len: 6.5, w, curve: 1.2 };
+      }),
+    ];
     this.gates = this.pistes.flatMap((piste) => piste.gates);
   }
 
@@ -387,7 +439,7 @@ export class Mountain implements Slope {
   kicker(x: number, s: number) {
     for (const j of this.jumps) {
       if (s <= j.s && s >= j.s - j.len && Math.abs(x - j.x) <= j.w / 2) {
-        return j.h * ((s - j.s + j.len) / j.len) ** 2.1;
+        return j.h * ((s - j.s + j.len) / j.len) ** j.curve;
       }
     }
     return 0;

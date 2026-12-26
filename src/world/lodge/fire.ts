@@ -23,9 +23,9 @@ vec4 flames(vec2 uv, float layer){
   return vec4(col*body*(1.6+3.2*hot)+vec3(1.,.45,.12)*sparks*6.,1.);
 }`;
 
-/** Flames on three sheets behind each other, which gives them some depth when you walk past. */
-export function makeFire() {
-  const material = patch(
+/** For shapes with `uv` from 0 to 1 over a sheet of flames, and `layer`, a number that makes each sheet burn differently. */
+export function flameMaterial() {
+  return patch(
     new THREE.MeshBasicMaterial({
       transparent: true,
       depthWrite: false,
@@ -39,6 +39,11 @@ export function makeFire() {
       frag: { '#include <opaque_fragment>': 'gl_FragColor=flames(vFlame.xy,vFlame.z);' },
     },
   );
+}
+
+/** Flames on three sheets behind each other, which gives them some depth when you walk past. */
+export function makeFire() {
+  const material = flameMaterial();
   // one shape: the sheets stand from the front to the back of the hearth
   const sheets = [
     { width: 0.82, height: 0.66, z: 0.2, x: -0.05 },

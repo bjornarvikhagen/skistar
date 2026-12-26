@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { patch } from '../../gfx';
+import { LENGTH } from '../pistes';
 import { COLOURS, type Site } from './site';
 
 const FLAGS = 45;
@@ -37,4 +38,14 @@ export function addBunting(site: Site, from: THREE.Vector3, to: THREE.Vector3) {
     flags.setColorAt(i, colours[i % colours.length]);
   }
   site.add(flags);
+}
+
+/** Bunting across the starts and finishes. */
+export function addStartsAndFinishes(site: Site) {
+  for (const piste of site.mountain.pistes) {
+    for (const s of [14, LENGTH + 22]) {
+      const x = piste.centre(s);
+      addBunting(site, site.spot(x - 13, s, 5), site.spot(x + 13, s, 5));
+    }
+  }
 }

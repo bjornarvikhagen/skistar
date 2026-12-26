@@ -80,10 +80,11 @@ export class View {
     }
   }
 
+  /** Call every frame, because the sun moves. */
   lightFrom(environment: THREE.Texture, look: Look) {
     this.scene.environment = environment;
     this.scene.environmentIntensity = look.env;
-    const strength = Math.max(look.sun.r, look.sun.g, look.sun.b);
+    const strength = Math.max(look.sun.r, look.sun.g, look.sun.b, 1e-4);
     this.sun.color.copy(look.sun).multiplyScalar(1 / strength);
     this.sun.intensity = strength;
   }
@@ -110,13 +111,19 @@ export class View {
    * Draws everything once, whether it can be seen or not. The graphics chip then has all shapes, pictures and shaders,
    * and nothing has to be fetched in the middle of the game when it first comes into view.
    */
-  warmUp() {
+  async warmUp() {
     const before: [THREE.Object3D, boolean, boolean][] = [];
     this.scene.traverse((o) => {
       before.push([o, o.visible, o.frustumCulled]);
       o.visible = true;
       o.frustumCulled = false;
     });
+    // all shaders at the same time, for the kind of picture that `post` draws into; one by one they take far longer
+    const { renderer, post } = this;
+    renderer.setRenderTarget(post.composer.inputBuffer);
+    const ready = renderer.compileAsync(this.scene, this.cam);
+    renderer.setRenderTarget(null);
+    await ready;
     this.draw(0, { blur: 0, exposure: 1 });
     for (const [o, visible, frustumCulled] of before) {
       Object.assign(o, { visible, frustumCulled });

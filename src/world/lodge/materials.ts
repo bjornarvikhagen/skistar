@@ -180,8 +180,42 @@ export function lodgeMaterials(shared: SharedMaterials, ball: THREE.Vector3) {
       new THREE.MeshStandardMaterial({ roughness: 0.9, vertexColors: true, side: THREE.DoubleSide }),
     ),
     glass: glass(),
+    rooms: rooms(),
     glow: glow(),
     ice: ice(),
   };
 }
+
+/**
+ * Windows of houses nobody can enter. Behind the glass every pane shows a room that isn't there: the shader follows the
+ * line of sight to its walls, floor and lamp. The texture coordinates are metres across the wall.
+ */
+function rooms() {
+  return patch(new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.06 }), {
+    vertHead: 'varying vec2 vPane;',
+    vert: { '#include <begin_vertex>': '#include <begin_vertex>\n vPane=uv;' },
+    fragHead: 'varying vec2 vPane;',
+    frag: {
+      '#include <emissivemap_fragment>': /* glsl */ `{
+        vec3 out_=normalize(inverseTransformDirection(normal,viewMatrix)), across=normalize(cross(vec3(0.,1.,0.),out_));
+        vec3 way=normalize(vWPos-cameraPosition); vec3 ray=vec3(dot(way,across),way.y,max(-dot(way,out_),.05));
+        const vec3 size=vec3(3.4,2.5,3.2); vec2 room=floor(vPane/size.xy); vec2 at=vPane-room*size.xy; float who=hash1(room+floor(vWPos.xz*.07)*3.1);
+        vec3 far=vec3(((ray.x>0.?size.x:0.)-at.x)/(abs(ray.x)<1e-3?1e-3:ray.x),((ray.y>0.?size.y:0.)-at.y)/(abs(ray.y)<1e-3?1e-3:ray.y),size.z/ray.z);
+        float t=min(far.x,min(far.y,far.z)); vec3 p=vec3(at,0.)+ray*t;
+        vec3 wall=mix(vec3(.62,.36,.18),vec3(.70,.52,.34),step(.5,who)); float board=.86+.14*step(.08,fract(p.y*5.));
+        vec3 c=far.y<=t+1e-3?(ray.y>0.?vec3(.42,.27,.15):vec3(.30,.17,.09)):wall*board;
+        if(far.z<=t+1e-3){ // on the back wall: a picture, and a shelf
+          vec2 q=p.xy-vec2(1.+who*1.4,1.45); if(abs(q.x)<.36&&abs(q.y)<.27) c=mix(vec3(.12,.24,.33),vec3(.75,.42,.22),smoothstep(-.1,.15,q.y+sin(q.x*9.+who*6.)*.07))*.8;
+          if(abs(p.y-.85)<.04) c*=.45; }
+        vec3 lamp=vec3(size.x*(.3+.4*who),1.95,1.5); float gap=length(p-lamp); c*=.25+1.5/(1.+gap*gap*1.1);
+        float bulb=length(cross(ray,lamp-vec3(at,0.))); c+=vec3(1.,.72,.4)*smoothstep(.17,.13,bulb)*step(0.,t-1.2)*1.6;
+        c*=mix(.35,1.,smoothstep(.0,.35,at.x)*smoothstep(size.x,size.x-.35,at.x)); // curtains
+        float isHome=step(.22,hash1(room*1.7+floor(vWPos.xz*.07)+9.));
+        c*=vec3(1.,.8,.55)*mix(.5,1.15,uNight)*mix(mix(.35,.05,uNight),1.,isHome);
+        // from far away the little rooms would flicker
+        totalEmissiveRadiance+=mix(c,vec3(.62,.36,.16)*mix(.55,1.3,uNight)*isHome,smoothstep(45.,110.,distance(vWPos,cameraPosition))); }`,
+    },
+  });
+}
+
 export type LodgeMaterials = ReturnType<typeof lodgeMaterials>;

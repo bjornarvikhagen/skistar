@@ -5,7 +5,7 @@ import type { Mountain } from '../mountain';
 import { LIFT_BOTTOM, LIFT_TOP, LIFT_X } from '../pistes';
 import type { Terrain } from '../terrain';
 import { Balloons } from './balloons';
-import { addCabins } from './cabins';
+import { addStartsAndFinishes } from './bunting';
 import { addFinishArches } from './finish';
 import { Gates } from './flags';
 import { addKickers } from './kickers';
@@ -39,7 +39,7 @@ export class Props {
     this.gates = new Gates(site);
     this.rocks = new Rocks(site, rocks);
     this.lift = new Lift(site);
-    addCabins(site);
+    addStartsAndFinishes(site);
     addFinishArches(site);
     addSigns(site);
     addVillage(site);

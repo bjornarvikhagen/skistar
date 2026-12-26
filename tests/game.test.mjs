@@ -114,6 +114,67 @@ describe('the game', { concurrency: 4 }, () => {
       }));
   });
 
+  test('the menu film: land the tricks, ride together, visit the party and loop without changing the run', () =>
+    play({}, async (game) => {
+      const film = await game.page.evaluate(() => {
+        const g = window.game;
+        g.manual = true;
+        g.view.draw = () => {};
+        g.toMenu();
+        const seen = new Set();
+        const landings = [];
+        for (const skier of g.friends.skiers) {
+          skier.on.land = ({ flips, spins, grab }) => {
+            if (grab > 0.3) {
+              landings.push({ flips, spins });
+            }
+          };
+          skier.on.slide = ({ sideways, metres }) => {
+            if (sideways && metres > 10) {
+              seen.add('rail');
+            }
+          };
+        }
+        for (let i = 0; i < 40 * 20; i++) {
+          g.tick(1 / 20);
+          const friends = g.friends.skiers.filter((skier) => skier.model.root.visible);
+          if (friends.some((skier) => skier.crashed)) {
+            throw Error('A friend fell');
+          }
+          if (friends.length === 3 && friends.every((skier) => skier.model.pose.sit)) {
+            seen.add('lift');
+          }
+          if (g.party.group.visible && g.intro.light.night === 1) {
+            seen.add('party');
+          }
+          if (seen.has('party') && friends.some((skier) => skier.flip > 1)) {
+            seen.add('loop');
+            break;
+          }
+        }
+        return { seen: [...seen], landings, sky: g.world.sky, fresh: g.world.weather.fresh };
+      });
+      assert.deepEqual(film.seen, ['lift', 'rail', 'party', 'loop']);
+      assert.deepEqual(film.landings, [
+        { flips: 1, spins: 0 },
+        { flips: 0, spins: 2 },
+      ]);
+      assert.equal(film.sky, 'day');
+      assert.equal(film.fresh, 0);
+      await game.click('#b-sky');
+      await game.press('ArrowLeft');
+      await game.read('game.tick(1 / 30)');
+      assert.equal(await game.read('game.world.sky'), 'golden');
+      assert.equal(
+        await game.read('game.world.back.look.exposure'),
+        await game.read('game.world.day.look.exposure'),
+      );
+      assert.equal(
+        await game.read('game.mountain.nearest(game.cam.position.x, -game.cam.position.z).index'),
+        2,
+      );
+    }));
+
   test('keyboard: carve, jump, pause, restart, back to the menu', () =>
     play({}, async (game) => {
       const { page } = game;
@@ -598,6 +659,214 @@ describe('the game', { concurrency: 4 }, () => {
         await game.isRiding(1);
       },
     ));
+
+  test('the park: slide a box, turn on a rail, jump off, and pass beside one', () =>
+    play({}, async (game) => {
+      await game.clickMap(0);
+      await game.isRiding(0);
+      /** Lets the skier go 14 m in front of a rail, straight at it or `aside` metres to its side. */
+      const send = (which, { steer = 0, jump = false, aside = 0 } = {}) =>
+        game.page.evaluate(
+          (index, turn, hops, side) => {
+            const { game: g } = window;
+            g.manual = true;
+            g.count = 0;
+            const { hero } = g;
+            const rail = g.mountain.rails[index];
+            const from = rail.place(-14, side);
+            hero.frozen = false;
+            hero.reset(from.s, from.x);
+            hero.yaw = rail.yaw;
+            hero.vel.set(Math.sin(rail.yaw) * 13, -3, -Math.cos(rail.yaw) * 13);
+            const score = g.run.score;
+            const seen = { slid: 0, turned: 0, left: 0, crashed: false, least: 99 };
+            const still = { steer: 0, flip: 0, tuck: false, brake: false, jump: false, grab: false };
+            for (let i = 0; i < 400; i++) {
+              const { sliding } = hero;
+              const turns = sliding && Math.abs(sliding.turned) < 1.4 ? turn : 0;
+              hero.step(1 / 120, { ...still, steer: turns, jump: hops && !!sliding && sliding.along < 8 });
+              if (hero.sliding) {
+                seen.slid = hero.sliding.metres;
+                seen.turned = Math.abs(hero.sliding.turned);
+                seen.left = hero.sliding.along;
+              } else if (sliding) {
+                seen.offAt ??= sliding.along;
+              }
+              const { along, side: off } = rail.measure(hero.pos.x, hero.s);
+              if (along > 0 && along < rail.length && hero.grounded) {
+                seen.least = Math.min(seen.least, Math.abs(off));
+              }
+              seen.crashed ||= hero.crashed > 0;
+            }
+            return { ...seen, scored: g.run.score - score, length: rail.length };
+          },
+          which,
+          steer,
+          jump,
+          aside,
+        );
+      const count = await game.read('game.mountain.rails.length');
+      for (let i = 0; i < count; i++) {
+        const straight = await send(i);
+        assert.ok(
+          straight.slid > straight.length * 0.55,
+          `rail ${i}: ${straight.slid} of ${straight.length} m`,
+        );
+        assert.ok(!straight.crashed && straight.scored > 0);
+        const across = await send(i, { steer: 1 });
+        assert.ok(across.turned > 1.2 && !across.crashed, `rail ${i} across: ${JSON.stringify(across)}`);
+        assert.ok(across.scored > straight.scored);
+      }
+      const off = await send(4, { jump: true });
+      assert.ok(off.offAt < 10 && !off.crashed, `jumped off after ${off.offAt} m`);
+      const beside = await send(4, { aside: 0.95 });
+      assert.ok(beside.slid === 0 && beside.least > 0.2 && !beside.crashed, JSON.stringify(beside));
+    }));
+
+  test('an avalanche: comes after fresh snow, takes those who dawdle, and lets the fast ones go', () =>
+    play({}, async (game) => {
+      await game.clickMap(0);
+      await game.isRiding(0);
+      const race = (brakes, fresh = 1) =>
+        game.page.evaluate(
+          (slow, snow) => {
+            const { game: g } = window;
+            g.manual = true;
+            g.count = 0;
+            const { hero, controls, world } = g;
+            hero.frozen = false;
+            hero.reset(420);
+            hero.vel.set(0, 0, -20);
+            world.weather.fresh = snow;
+            const run = world.mountain.nearest(hero.pos.x, hero.s);
+            const idle = { steer: 0, flip: 0, tuck: false, brake: false, jump: false, grab: false };
+            controls.read = (inAir) => {
+              const wanted = Math.atan2(run.centre(hero.s + 18) - hero.pos.x, 18);
+              const steer = inAir ? 0 : Math.max(-1, Math.min(1, (wanted - hero.yaw) * 3));
+              return { ...idle, steer, tuck: !slow, brake: slow && hero.speed > 7 };
+            };
+            const said = new Set();
+            const pop = g.ui.pop.bind(g.ui);
+            g.ui.pop = (title, detail, style) => {
+              said.add(title === 'Oof' ? detail : title);
+              pop(title, detail, style);
+            };
+            for (let i = 0; i < 60 * 45 && !said.has('Outran it!') && !hero.crashed; i++) {
+              // no pictures needed
+              g.tickPlay(1 / 60, 0);
+              g.time += 1 / 60;
+            }
+            g.ui.pop = pop;
+            const { isRunning } = g.avalanche;
+            g.avalanche.stop();
+            return { said: [...said], isRunning, s: hero.s };
+          },
+          brakes,
+          fresh,
+        );
+      const calm = await race(false, 0);
+      assert.ok(!calm.said.includes('Avalanche!'));
+      const fast = await race(false);
+      assert.ok(fast.said.includes('Avalanche!') && fast.said.includes('Outran it!'), JSON.stringify(fast));
+      const slow = await race(true);
+      assert.ok(slow.said.includes('Taken by the avalanche'), JSON.stringify(slow));
+    }));
+
+  test('the afterski: dance on the floor, talk to the DJ, and nobody walks through the stage', () =>
+    play({}, async (game) => {
+      await game.walkInVillage();
+      const at = await game.read('(({ x, z }) => [x, -z])(game.world.stage.floor)');
+      await game.goTo(...at);
+      await game.offers('Dance');
+      await game.press('Space');
+      await game.until('game.hero.model.pose.dance > 0.8');
+      await game.press('Space');
+      await game.until('game.hero.model.pose.dance < 0.2');
+      const dj =
+        await game.read(`(() => { const { person } = game.party.people[0]; const p = person.model.root.position;
+        return { name: person.name, activity: person.activity, x: p.x, s: -p.z }; })()`);
+      assert.equal(dj.activity, 'decks');
+      await game.goTo(dj.x, dj.s - 1.35);
+      const line = await game.page.evaluate(() => window.game.party.talk(window.game.party.people[0].person));
+      assert.equal(line.name, dj.name);
+      assert.ok(line.line.length > 5);
+      const inside =
+        await game.read(`(() => { const p = game.world.stage.place(0, 0.1); game.world.push(p, 0.3);
+        const from = game.world.stage.place(0, 0.1); return Math.hypot(p.x - from.x, p.z - from.z); })()`);
+      assert.ok(inside > 0.5);
+    }));
+
+  test('the village: every house is solid, and stands clear of the ways through', () =>
+    play({}, async (game) => {
+      const inTheWay = await game.read(`(() => {
+        const free = [[36, 2084], [22, 2060], [-24, 2088], [10, 2104], [0, 2066], [30, 2020], [-66, 2020], [96, 2020]];
+        const p = game.hero.pos.clone();
+        return free.filter(([x, s]) => { p.set(x, 0, -s); game.world.obstacles(x, -s, () => {}); game.world.push(p, 0.3);
+          return Math.hypot(p.x - x, p.z + s) > 0.6; }); })()`);
+      assert.deepEqual(inTheWay, []);
+      await game.walkInVillage();
+      // straight at the chapel from the square
+      await game.goTo(-30, 2134);
+      await game.page.evaluate(() => {
+        window.game.manual = true;
+        const { foot, hero, world } = window.game;
+        for (let i = 0; i < 600; i++) {
+          hero.pos.z -= 0.05;
+          world.push(hero.pos, 0.3);
+        }
+        foot.walker.pos.copy(hero.pos);
+      });
+      const { x, s } = await game.read('({ x: game.hero.pos.x, s: game.hero.s })');
+      const isInside = Math.abs(x + 30) < 2.4 && s > 2142.5 && s < 2151;
+      assert.ok(!isInside, `ended up at ${x}, ${s}`);
+    }));
+
+  test('night at the afterski: no broken pixels, which the glow would smear into black blocks', () =>
+    play({}, async (game) => {
+      await game.walkInVillage();
+      const broken = await game.page.evaluate(() => {
+        const { game: g } = window;
+        const { view, world, foot } = g;
+        const { renderer: r, post } = view;
+        const gl = r.getContext();
+        g.manual = true;
+        world.setSky('night');
+        const [pass] = post.composer.passes;
+        const render = pass.render.bind(pass);
+        let count = 0;
+        let pixels;
+        // reads the light itself, before any filter
+        pass.render = (renderer, input, ...rest) => {
+          render(renderer, input, ...rest);
+          const { width, height } = input;
+          pixels ??= new Float32Array(width * height * 4);
+          const buffer = gl.createFramebuffer();
+          const { __webglTexture: picture } = r.properties.get(input.texture);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, buffer);
+          gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, picture, 0);
+          gl.readPixels(0, 0, width, height, gl.RGBA, gl.FLOAT, pixels);
+          gl.deleteFramebuffer(buffer);
+          r.resetState();
+          count += pixels.some((value) => !(Math.abs(value) < 6e4)) ? 1 : 0;
+        };
+        const spots = [
+          [7, -4, 0],
+          [-5, -8, 0.4],
+          [3, -3, -0.5],
+          [0, -10, 0],
+          [-3, -2.5, 1],
+          [6, -9, -0.6],
+        ];
+        for (let i = 0; i < 48; i++) {
+          const [right, back, yaw] = spots[i % spots.length];
+          foot.start(world.stage.place(right + Math.sin(i), back + Math.cos(i * 1.3)), yaw);
+          g.time += 0.31;
+          g.tick(1 / 60);
+        }
+        return { count, seen: pixels.some((value) => value > 0.05) };
+      });
+      assert.deepEqual(broken, { count: 0, seen: true });
+    }));
 });
 
 /** A WAV file with a short thump on every beat. */

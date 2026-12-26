@@ -357,11 +357,17 @@ export function snowBank(length: number, halfWidth: number, height: number) {
   return bank;
 }
 
-/** Half a metre on the roof that rolls over the edges, icicles below it, and drifts along the walls. */
-function addSnow(outside: Parts) {
-  const reach = OUTER + OVERHANG + 0.12;
-  const [front, back] = [FRONT_EDGE - 0.1, BACK_EDGE + 0.1];
-  const [columns, rows] = [72, 44];
+/** The snow on a roof whose ridge runs along z. `top` is the height of the roof this far from the ridge. */
+export function roofSnow(size: {
+  reach: number;
+  front: number;
+  back: number;
+  top: (x: number) => number;
+  thick?: number;
+  columns?: number;
+  rows?: number;
+}) {
+  const { reach, front, back, top, thick: most = 0.46, columns = 72, rows = 44 } = size;
   const roof = new THREE.PlaneGeometry(1, 1, columns, rows);
   const { position } = roof.attributes;
   /** 0 at an edge, 1 from half a metre in; steep at first like the side of a loaf */
@@ -374,11 +380,10 @@ function addSnow(outside: Parts) {
     const x = u * reach;
     const z = (front + back) / 2 + (v * (back - front)) / 2;
     const d = Math.min(reach - Math.abs(x), z - front, back - z);
-    const thick = 0.46 * loaf(d) * (1 + 0.2 * lumps(x * 0.35, z * 0.35) + 0.06 * lumps(x * 1.7, z * 1.7));
+    const thick = most * loaf(d) * (1 + 0.2 * lumps(x * 0.35, z * 0.35) + 0.06 * lumps(x * 1.7, z * 1.7));
     const hang = d < 0.02 ? -0.1 : 0;
     // the ridge is worn round by the wind
-    const top = EAVES + (HALF_X - Math.hypot(x, 0.45) + 0.42) * PITCH;
-    position.setXYZ(i, x + Math.sign(x) * 0.05 * loaf(d), top + 0.1 + thick + hang, z);
+    position.setXYZ(i, x + Math.sign(x) * 0.05 * loaf(d), top(Math.hypot(x, 0.45)) + thick + hang, z);
   }
   roof.computeVertexNormals();
   // the plane was seen from the front, now it is seen from above
@@ -387,6 +392,17 @@ function addSnow(outside: Parts) {
     roof.index!.array.reverse();
     roof.computeVertexNormals();
   }
+  return roof;
+}
+
+/** Half a metre on the roof that rolls over the edges, icicles below it, and drifts along the walls. */
+function addSnow(outside: Parts) {
+  const roof = roofSnow({
+    reach: OUTER + OVERHANG + 0.12,
+    front: FRONT_EDGE - 0.1,
+    back: BACK_EDGE + 0.1,
+    top: (x) => EAVES + (HALF_X - x + 0.42) * PITCH + 0.1,
+  });
   outside.add('settledSnow', roof);
 
   for (const side of [-1, 1]) {

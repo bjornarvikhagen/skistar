@@ -1,5 +1,7 @@
 /** The mountain in numbers: where the runs, the trails between them and the open places are. */
 
+import type { RailDef } from './rails';
+
 /** metres from the start line at the top to the finish line in the village */
 export const LENGTH = 2000;
 /** the chairlift goes straight up this line */
@@ -172,6 +174,35 @@ export const LINKS: LinkDef[] = [
   { between: [1, 2], from: 720, to: 1080, half: 5.5 },
   { between: [2, 1], from: 1250, to: 1590, half: 5.5 },
 ];
+
+/** The terrain park: a strip that goes straight on where the run beside it swings out, with things to slide on. */
+export const PARK = {
+  name: 'The Playground',
+  colour: '#28b8a8',
+  /** the run it leaves and comes back to */
+  beside: 0,
+  from: 1290,
+  to: 1800,
+  half: 10,
+  /** [metres down, metres to the right], as for the runs */
+  line: [
+    [1290, -128],
+    [1390, -104],
+    [1700, -96],
+    [1800, -118],
+  ] as [number, number][],
+  rails: [
+    { s: 1405, off: -4.4, length: 11, kind: 'box', shape: 'straight' },
+    { s: 1405, off: 4.4, length: 12, kind: 'rail', shape: 'straight' },
+    { s: 1466, off: -4.4, length: 13, kind: 'rail', shape: 'kink' },
+    { s: 1466, off: 4.4, length: 11, kind: 'box', shape: 'rainbow' },
+    { s: 1530, off: -4.4, length: 19, kind: 'rail', shape: 'straight' },
+    { s: 1530, off: 4.4, length: 15, kind: 'box', shape: 'kink' },
+    { s: 1676, off: 0, length: 12, kind: 'box', shape: 'straight' },
+  ] as RailDef[],
+  /** the big jump: metres down, height, length and width */
+  jump: { s: 1604, h: 1.5, len: 13, w: 9 },
+};
 
 /** Open groomed ground: the summit, and the square in the village. */
 export interface AreaDef {

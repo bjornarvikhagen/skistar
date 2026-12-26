@@ -25,6 +25,8 @@ export const about = (middle: number, spread: number) => middle + (random() * 2 
 /** Collects shapes, and joins all that share a material into one mesh. */
 export class Parts {
   private shapes = new Map<Name, THREE.BufferGeometry[]>();
+  /** where the next shapes go: their places are measured from here */
+  readonly origin = new THREE.Matrix4();
 
   add(
     name: Name,
@@ -37,7 +39,7 @@ export class Parts {
       new THREE.Quaternion().setFromEuler(new THREE.Euler(...(turn ?? [0, 0, 0]), 'YXZ')),
       new THREE.Vector3(...size),
     );
-    const placed = tidy(shape).applyMatrix4(matrix);
+    const placed = tidy(shape).applyMatrix4(matrix.premultiply(this.origin));
     const colour = new THREE.Color(tint).multiplyScalar(strength);
     const { color } = placed.attributes;
     for (let i = 0; i < color.count; i++) {

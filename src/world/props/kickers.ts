@@ -12,6 +12,9 @@ export function addKickers(site: Site) {
   const material = kickerMaterial();
   for (const jump of site.mountain.jumps) {
     site.add(new THREE.Mesh(kickerGeometry(site, jump), material));
+    if (jump.w < 2) {
+      continue; // the ramps of the park
+    }
     for (const side of [-1, 1]) {
       const x = jump.x + side * (jump.w / 2 + 0.7);
       addPennant(site, x, jump.s - 0.5, 2.3 + jump.size * 0.4, COLOURS[jump.size]);
@@ -26,13 +29,13 @@ function kickerGeometry({ mountain }: Site, jump: Jump) {
   const place: number[] = [];
   const index: number[] = [];
   const heightAt = (x: number, along: number) =>
-    mountain.ground(x, jump.s - jump.len + along * jump.len) + jump.h * along ** 2.1;
+    mountain.ground(x, jump.s - jump.len + along * jump.len) + jump.h * along ** jump.curve;
 
   // the riding surface, a finger above the snow
   for (let row = 0; row <= ROWS; row++) {
     const along = row / ROWS;
     const s = jump.s - jump.len + along * jump.len;
-    const steepness = (jump.h * 2.1 * along ** 1.1) / jump.len;
+    const steepness = (jump.h * jump.curve * along ** (jump.curve - 1)) / jump.len;
     for (let column = 0; column <= COLUMNS; column++) {
       const x = jump.x + (column / COLUMNS - 0.5) * jump.w;
       position.push(x, heightAt(x, along) + 0.015 * Math.min(1, row / 4), -s);

@@ -203,6 +203,15 @@ export class SkierModel {
     return mesh;
   }
 
+  /** Something else to wear on the head, made for this head. */
+  addToHead(name: string, mesh: THREE.Mesh) {
+    this.add(name, mesh, this.rig.bone('head'));
+    this.extras.push(name);
+    this.worn.add(name);
+    this.showParts();
+  }
+  private extras: string[] = [];
+
   /** The shape itself for the rider, and one with fewer triangles for everyone else. */
   private fit(name: string, shape: THREE.BufferGeometry) {
     return this.crowd && NEARBY[name] ? withFewer(shape, NEARBY[name]) : shape;
@@ -344,6 +353,9 @@ export class SkierModel {
     const goggles = hasBeanie ? 'goggles_beanie' : 'goggles_helmet';
     worn.clear();
     for (const name of ['body', 'bootL', 'bootR', 'face', 'eyes', 'neck', 'hair', 'hairdo', 'locks']) {
+      worn.add(name);
+    }
+    for (const name of this.extras) {
       worn.add(name);
     }
     worn.add(`${hands}L`).add(`${hands}R`);

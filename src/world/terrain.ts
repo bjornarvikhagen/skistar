@@ -14,6 +14,9 @@ const DETAIL = [
 ];
 /** Tiles hang down a little at their edges, which hides the cracks between neighbours with a different `step`. */
 const SKIRT = 2.5;
+/** The painted shadows are renewed when the sun has moved this far, in radians, this many trees in a frame. */
+const SUN_MOVED = 0.05;
+const A_FEW = 120;
 
 const WIDTH = BOUNDS.right - BOUNDS.left;
 const LENGTH = BOUNDS.bottom - BOUNDS.top;
@@ -42,6 +45,10 @@ export class Terrain {
   /** how much sun reaches every square metre, 0 to 255 */
   private light = new Uint8Array(WIDTH * LENGTH).fill(255);
   private shade = new THREE.DataTexture(this.light, WIDTH, LENGTH, THREE.RedFormat);
+  /** the next version, on the way */
+  private canvas = new Uint8Array(WIDTH * LENGTH);
+  private painting: { toSun: THREE.Vector3; next: number } | null = null;
+  private paintedFor = new THREE.Vector3(0, -1, 0);
   private material: THREE.Material;
   private indices = new Map<string, THREE.BufferAttribute>();
 
@@ -172,14 +179,36 @@ export class Terrain {
     this.casters.push({ x, s, height, radius });
   }
 
-  /** Draws the long-range shadows for a sun in this direction. */
-  paint(toSun: THREE.Vector3) {
-    this.light.fill(255);
+  /**
+   * Draws the long-range shadows for a sun in this direction. That is much work, so while the sun moves it happens a
+   * little in every frame; `now` does it all at once.
+   */
+  followSun(toSun: THREE.Vector3, now = false) {
+    if ((!this.painting || now) && toSun.angleTo(this.paintedFor) > (now ? 0 : SUN_MOVED)) {
+      this.painting = { toSun: toSun.clone(), next: 0 };
+      this.canvas.fill(255);
+    }
+    const { painting, casters } = this;
+    if (!painting) {
+      return;
+    }
+    const end = now ? casters.length : Math.min(casters.length, painting.next + A_FEW);
+    this.paint(casters.slice(painting.next, end), painting.toSun);
+    painting.next = end;
+    if (end === casters.length) {
+      this.light.set(this.canvas);
+      this.shade.needsUpdate = true;
+      this.paintedFor.copy(painting.toSun);
+      this.painting = null;
+    }
+  }
+
+  private paint(casters: Caster[], toSun: THREE.Vector3) {
     const flat = Math.hypot(toSun.x, toSun.z) || 1;
     // the way shadows fall, in (x, s)
     const alongX = -toSun.x / flat;
     const alongS = toSun.z / flat;
-    for (const { x, s, height, radius } of this.casters) {
+    for (const { x, s, height, radius } of casters) {
       const length = Math.min((height * flat) / Math.max(toSun.y, 0.12), 34);
       const tipX = x + alongX * length;
       const tipS = s + alongS * length;
@@ -198,11 +227,10 @@ export class Terrain {
           const off = Math.abs(dx * alongS - ds * alongX);
           const width = radius * (1 - Math.max(along, 0) / length) + 0.5;
           const dark = smooth(width + 0.8, width * 0.3, off) * smooth(length, length * 0.6, along);
-          this.light[(atS - BOUNDS.top) * WIDTH + atX - BOUNDS.left] *= 1 - 0.8 * dark;
+          this.canvas[(atS - BOUNDS.top) * WIDTH + atX - BOUNDS.left] *= 1 - 0.8 * dark;
         }
       }
     }
-    this.shade.needsUpdate = true;
   }
 
   /** Uses fewer triangles for the snow that is far from the camera. */

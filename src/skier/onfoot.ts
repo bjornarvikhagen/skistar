@@ -674,6 +674,9 @@ export class OnFoot {
     if (this.carrying > 0 && i === 1 && !this.isChanging) {
       this.holdSkis(arm);
     }
+    if (pose.decks > 0) {
+      this.playDecks(i, out, arm);
+    }
     if (pose.warm > 0) {
       this.warmHand(i, out, arm);
     }
@@ -761,6 +764,21 @@ export class OnFoot {
     turn.identity().slerp(chest.turn, 0.6);
     turn.multiply(q2.setFromEuler(euler.set(-0.26, 0.06, 0, 'YXZ')));
     return at.add(v3.set(0, 0, 0.2).applyQuaternion(turn));
+  }
+
+  /** A hand on a wheel or a knob, following the music; every other phrase one of them goes up. */
+  private playDecks(i: number, out: number, arm: Arm) {
+    const { time, seed, beat, pose } = this;
+    const reach = restless(time, 2.4, seed + 60 + i * 9, 0.5);
+    const nudge = Math.sin(time * 6 + i * 2) * 0.012;
+    v1.set(out * (0.24 + 0.14 * reach) + nudge, 1.09, -0.42 - 0.07 * restless(time, 3.1, seed + 71 + i, 0.5));
+    const phrase = Math.sin((beat / 32) * TURN + seed);
+    const up = i === (seed > 5 ? 0 : 1) ? smooth(0.55, 0.8, phrase) : 0;
+    const bounce = 0.06 * this.pulse();
+    v1.lerp(v3.set(out * 0.36, 1.86 + bounce, -0.3), up);
+    arm.wrist.lerp(v1, pose.decks);
+    arm.elbow.lerp(v2.set(out * 0.85, -0.6, 0.35), pose.decks);
+    arm.grip.lerp(v2.set(out * 0.1, lerp(-0.35, 1, up), lerp(-0.9, -0.2, up)), pose.decks);
   }
 
   private warmHand(i: number, out: number, arm: Arm) {

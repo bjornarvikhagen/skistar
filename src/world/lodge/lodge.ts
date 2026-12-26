@@ -44,6 +44,8 @@ export class Lodge {
   readonly doorway: THREE.Vector3;
   /** trees stay outside this distance from the middle */
   readonly radius = 15;
+  /** what it is built from; the village uses the same */
+  readonly materials: ReturnType<typeof lodgeMaterials>;
   /** opens the door; set it before `update` */
   someoneAtDoor = false;
 
@@ -73,6 +75,7 @@ export class Lodge {
     this.doorway = place(0, plan.FRONT);
 
     const materials = lodgeMaterials(shared, BALL);
+    this.materials = materials;
     const shell = new Parts();
     const room = new Parts();
     addBuilding(shell, room);

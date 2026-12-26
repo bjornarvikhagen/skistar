@@ -104,6 +104,17 @@ export const makeInstructions = (site: Site, onSkis: boolean) => {
   return makeSign(site, 3.3, (3.3 * (110 * rows.length + 60)) / 1024, instructions(rows));
 };
 
+/** A painted sign for people who come from above; `yaw` turns it towards the middle of the run. */
+export function putSign(site: Site, lines: string[], colour: string, x: number, s: number, yaw: number) {
+  const height = lines.length > 1 ? 1.35 : 1;
+  const sign = makeSign(site, 3.6, height, lettering(3.6, height, lines, colour));
+  sign.position.copy(site.spot(x, s));
+  sign.rotation.y = Math.PI - yaw;
+  site.add(sign);
+  const top = sign.position.y + 2.3;
+  site.obstacles.push({ x, z: -s, r: 1.5, top, hitBy: 'Read the sign up close' });
+}
+
 /** The name of every run at its start, and where the trails between them lead. */
 export function addSigns(site: Site) {
   const { pistes, links } = site.mountain;

@@ -38,19 +38,22 @@ async function keptSong(): Promise<Song | null> {
 }
 
 /** The dev server lists audio files from the project folder; see `localMusic` in vite.config.ts. */
-async function songInFolder(): Promise<Song | null> {
+async function songInFolder(which = 0): Promise<Song | null> {
   const folder = `${import.meta.env.BASE_URL}music/`;
   const names: string[] = await (await fetch(`${folder}index.json`)).json();
-  if (!names[0]) {
+  if (!names[which]) {
     return null;
   }
-  const file = await fetch(folder + encodeURIComponent(names[0]));
-  return file.ok ? { name: names[0], data: await file.blob() } : null;
+  const file = await fetch(folder + encodeURIComponent(names[which]));
+  return file.ok ? { name: names[which], data: await file.blob() } : null;
 }
+
+/** What the DJ on the summit plays: the second song in the folder, by name. */
+export const findPartySong = () => songInFolder(1).catch(() => null);
 
 /** Songs to try, best first: one the player dropped in earlier wins over one in the folder. */
 export async function* findSongs(): AsyncGenerator<Song> {
-  for (const look of [keptSong, songInFolder]) {
+  for (const look of [keptSong, () => songInFolder()]) {
     const song = await look().catch(() => null);
     if (song) {
       yield song;

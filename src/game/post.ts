@@ -118,6 +118,14 @@ export class Post {
       intensity: 0.75,
       radius: 0.72,
     });
+    // One broken pixel (not a number, or endless) would be smeared into a black block over half the screen.
+    const { luminanceMaterial } = bloom;
+    const read = 'texture2D(inputBuffer,vUv)';
+    if (!luminanceMaterial.fragmentShader.includes(read)) {
+      throw new Error('the glow reads the picture in another way now');
+    }
+    const safe = `any(greaterThan(abs(${read}),vec4(6e4)))||any(isnan(${read}))?vec4(0.):${read}`;
+    luminanceMaterial.fragmentShader = luminanceMaterial.fragmentShader.replace(read, `(${safe})`);
     this.composer.addPass(new RenderPass(scene, cam));
     // together in one pass, because every pass has to go through all pixels again
     this.composer.addPass(new EffectPass(cam, this.focus, bloom, this.grade));

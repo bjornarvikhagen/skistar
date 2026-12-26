@@ -40,6 +40,8 @@ export interface Pose {
   /** on a chair or bench, see `seat` */
   sit: number;
   dance: number;
+  /** hands on the decks in front, now and then one in the air */
+  decks: number;
   /** hands move along with what is said */
   talk: number;
   /** hands towards a fire */
@@ -72,6 +74,7 @@ export const restPose = (): Pose => ({
   walk: 0,
   sit: 0,
   dance: 0,
+  decks: 0,
   talk: 0,
   warm: 0,
   mug: 0,
@@ -96,6 +99,7 @@ export const FALLEN: Partial<Pose> = {
   walk: 0,
   sit: 0,
   dance: 0,
+  decks: 0,
   talk: 0,
   warm: 0,
   mug: 0,

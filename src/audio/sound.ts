@@ -3,7 +3,7 @@ import { recall, remember } from '../storage';
 import { type Beat, findBeat } from './beat';
 import { Mixer, type Scene } from './mixer';
 import type { Samples } from './samples';
-import { findSongs, keepSong } from './songs';
+import { findPartySong, findSongs, keepSong } from './songs';
 
 /** Parts of the file name that aren't part of the song's name. */
 const EXTENSION = /\.[a-z0-9]+$/i;
@@ -22,6 +22,8 @@ export class Sound {
   onchange = () => {};
   private player = new Audio();
   private tempo: Beat = { bpm: 118, phase: 0 };
+  /** what the DJ on the summit plays, once `findPartySong` has found something */
+  private party?: { player: HTMLAudioElement; tempo: Beat };
   private mixer?: Mixer;
   private samples = loadSamples();
   /** seconds, for a beat without a song */
@@ -44,6 +46,23 @@ export class Sound {
       } catch {
         // not playable: try the next one
       }
+    }
+  }
+
+  async findPartySong() {
+    const song = await findPartySong();
+    if (!song) {
+      return; // then the DJ plays the same song as everyone else
+    }
+    try {
+      // a few minutes are enough to find the beat, and long mixes would take a while
+      const tempo = await findTempo(song.data.slice(0, 5e6));
+      const player = new Audio(URL.createObjectURL(song.data));
+      player.loop = true;
+      this.party = { player, tempo };
+      this.mixer?.playParty(player);
+    } catch {
+      // not playable
     }
   }
 
@@ -75,6 +94,9 @@ export class Sound {
     }
     const mixer = new Mixer(new AudioContext({ latencyHint: 'interactive' }), this.muted);
     mixer.playSong(this.player);
+    if (this.party) {
+      mixer.playParty(this.party.player);
+    }
     void this.samples.then((samples) => mixer.learn(samples));
     this.mixer = mixer;
     this.play();
@@ -101,16 +123,27 @@ export class Sound {
   /** 0 to 1, peaking on each beat of the song. Without one it runs silently on its own clock. */
   beat(dt: number) {
     this.clock += dt;
-    const time = this.playing ? this.player.currentTime - 0.02 : this.clock;
-    const sinceBeat = mod((time - this.tempo.phase) / (60 / this.bpm), 1);
     const loudness = this.playing && this.mixer ? this.mixer.loudness() : 0.7;
     this.level = damp(this.level, loudness, 4, dt);
-    return Math.exp(-sinceBeat * 4.2) * this.level;
+    return pulse(this.playing ? this.player.currentTime : this.clock, this.tempo) * this.level;
+  }
+  /** The beat on the summit, where the DJ plays a song of their own. */
+  partyBeat(beat: number) {
+    const { party } = this;
+    return party && !party.player.paused ? pulse(party.player.currentTime, party.tempo) * 0.85 : beat;
   }
 
   /** Call every frame. */
   mix(scene: Scene, dt: number) {
-    this.mixer?.follow(scene, dt);
+    this.mixer?.follow(this.party ? scene : { ...scene, party: 0 }, dt);
+    if (this.party && this.mixer) {
+      const { player } = this.party;
+      if (scene.party > 0.02 && player.paused) {
+        player.play().catch(() => {});
+      } else if (scene.party <= 0.01 && !player.paused) {
+        player.pause();
+      }
+    }
   }
 
   // --- effects ---
@@ -194,6 +227,11 @@ export class Sound {
   grab() {
     this.mixer?.hit('grab', { volume: 0.6 });
   }
+  /** The skis land on a rail or a box; `force` 0 to 1. */
+  clank(force: number) {
+    this.mixer?.hit('wheels', { volume: 0.35 + 0.4 * force, pitch: 1.7 });
+    this.mixer?.hit('clack', { volume: 0.3 + 0.4 * force, pitch: 1.35, delay: 0.01 });
+  }
   /** A binding closes or opens. */
   click() {
     this.mixer?.hit('clack', { volume: 0.55, pitch: 1.1 });
@@ -227,6 +265,11 @@ function loadSamples() {
       resolve(data);
     };
   });
+}
+
+/** 1 on every beat, falling until the next. */
+function pulse(time: number, { bpm, phase }: Beat) {
+  return Math.exp(-4.2 * mod((time - 0.02 - phase) / (60 / bpm), 1));
 }
 
 async function findTempo(file: Blob) {

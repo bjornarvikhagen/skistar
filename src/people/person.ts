@@ -10,7 +10,7 @@ import { type Place, Walker, type Wish } from './walker';
 
 /** What someone is doing. `chair` is riding the chairlift with skis on; for `ski` a `Skier` moves them; `serve` is behind the counter. */
 export type Activity =
-  'stand' | 'sit' | 'dance' | 'talk' | 'warm' | 'mug' | 'serve' | 'walk' | 'chair' | 'ski';
+  'stand' | 'sit' | 'dance' | 'decks' | 'talk' | 'warm' | 'mug' | 'serve' | 'walk' | 'chair' | 'ski';
 
 export interface PersonModels {
   skier: GLTF;
@@ -23,19 +23,24 @@ export interface PersonOptions {
   shadows?: boolean;
   /** other clothes than usual */
   gear?: Partial<Loadout>;
+  hair?: string;
+  name?: string;
+  /** goggles on, rather than what they usually do */
+  shades?: boolean;
 }
 
 /** Metres from the camera: closer than this people are drawn in full, further than that not at all. */
 const NEAR = 11;
 const GONE = 420;
 
-type OnFootPose = Pick<Pose, 'walk' | 'sit' | 'dance' | 'talk' | 'warm' | 'mug' | 'wave'>;
-const NOTHING: OnFootPose = { walk: 0, sit: 0, dance: 0, talk: 0, warm: 0, mug: 0, wave: 0 };
+type OnFootPose = Pick<Pose, 'walk' | 'sit' | 'dance' | 'decks' | 'talk' | 'warm' | 'mug' | 'wave'>;
+const NOTHING: OnFootPose = { walk: 0, sit: 0, dance: 0, decks: 0, talk: 0, warm: 0, mug: 0, wave: 0 };
 const POSES: Record<Activity, Partial<OnFootPose>> = {
   stand: { walk: 1 },
   walk: { walk: 1 },
   sit: { sit: 1 },
   dance: { walk: 1, dance: 1 },
+  decks: { walk: 1, dance: 0.4, decks: 1 },
   talk: { walk: 1, talk: 1 },
   warm: { walk: 1, warm: 1 },
   mug: { walk: 1, mug: 1 },
@@ -55,6 +60,8 @@ export class Person {
   waving = 0;
   /** has a mug even when `activity` is something else, such as sitting */
   hasMug = false;
+  /** when it isn't the usual one for this look */
+  readonly name?: string;
 
   private now: Activity = 'stand';
   private wanted: OnFootPose = { ...NOTHING };
@@ -67,10 +74,11 @@ export class Person {
     models: PersonModels,
     /** a number in `LOOKS` */
     readonly look: number,
-    { indoors = false, shadows = true, gear: other }: PersonOptions = {},
+    { indoors = false, shadows = true, gear: other, hair: dyed, name, shades }: PersonOptions = {},
   ) {
     const { gear: usual, hair, height, build, gogglesUp = false, dance } = LOOKS[look % LOOKS.length];
     const gear = { ...usual, ...other };
+    this.name = name;
     this.model = new SkierModel(models.skier, {
       crowd: true,
       head: models.heads[look % LOOKS.length],
@@ -78,8 +86,8 @@ export class Person {
       shadows,
     });
     const { model } = this;
-    model.hairColour = hair;
-    model.gogglesUp = gogglesUp;
+    model.hairColour = dyed ?? hair;
+    model.gogglesUp = gogglesUp && !shades;
     model.bareHead = model.bareHands = indoors;
     model.hasGoggles = !indoors;
     model.habits = look * 1.37 + 1;
@@ -141,7 +149,7 @@ export class Person {
    */
   update(dt: number, beat = 0, distance = 0) {
     const { model } = this;
-    if (this.now === 'dance') {
+    if (this.now === 'dance' || this.now === 'decks') {
       model.beat = this.beats.update(dt, beat);
     }
     this.owed += dt;

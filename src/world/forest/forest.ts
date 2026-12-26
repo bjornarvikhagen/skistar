@@ -29,8 +29,18 @@ export class Forest {
   private squares: Map<number, Tree[]>;
   private frame = 0;
 
-  constructor(mountain: Mountain, terrain: Terrain, gltf: GLTF, clearings: Clearing[]) {
+  constructor(
+    mountain: Mountain,
+    terrain: Terrain,
+    gltf: GLTF,
+    clearings: Clearing[],
+    planted: { x: number; s: number; height: number }[] = [],
+  ) {
     const trees = plant(mountain, clearings);
+    for (const { x, s, height } of planted) {
+      const scale = height / KINDS[0].height;
+      trees.push({ x, y: mountain.ground(x, s) - 0.1, z: -s, turn: 1, scale, kind: 0, height });
+    }
     for (const tree of trees) {
       terrain.addShade(tree.x, -tree.z, tree.height, tree.height * 0.17);
     }

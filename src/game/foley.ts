@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Scene } from '../audio/mixer';
 import type { Sound } from '../audio/sound';
-import { clamp } from '../math';
+import { clamp, smooth } from '../math';
 import type { Skier } from '../skier/skier';
 import { LIFT_BOTTOM, LIFT_TOP, LIFT_X } from '../world/pistes';
 import type { Locals } from './locals';
@@ -12,6 +12,7 @@ import type { World } from './world';
 const LIFT_HEARD = 34;
 const FIRE_HEARD = 9;
 const DOOR_HEARD = 14;
+const PARTY_HEARD = 210;
 const SKIER_HEARD = 22;
 /** the hum of the cable when you sit under it */
 const ON_THE_CHAIR = 0.22;
@@ -32,6 +33,12 @@ export interface Heard {
   walking: number;
   lift: OnLift;
   locals: Locals;
+  /** metres to the DJ on the summit */
+  toParty: number;
+  /** a run is being skied, so the player's own song leads */
+  onRun: boolean;
+  /** 0 to 1 */
+  avalanche: number;
   cam: THREE.PerspectiveCamera;
 }
 
@@ -101,7 +108,7 @@ export class Foley {
   }
 
   private tricks({ mode, hero }: Heard) {
-    const isFlying = mode === 'ski' && !hero.grounded;
+    const isFlying = mode === 'ski' && !hero.grounded && !hero.sliding;
     const turned = isFlying ? (Math.abs(hero.spin) + Math.abs(hero.flip)) / Math.PI : 0;
     // in the middle of every half turn
     const halfTurns = Math.floor(turned + 0.6);
@@ -142,7 +149,8 @@ export class Foley {
     }
   }
 
-  private scene({ mode, playing, started, flow, hero, walking, lift, locals, cam }: Heard): Scene {
+  private scene(heard: Heard): Scene {
+    const { mode, playing, started, flow, hero, walking, lift, locals, cam } = heard;
     const { x, z } = hero.pos;
     const s = -z;
     const onLift = mode === 'lift' && lift.phase === 'riding';
@@ -155,13 +163,17 @@ export class Foley {
       edge: hero.edge,
       skid: hero.skid,
       deep: this.deep(x, z),
-      air: skiing && !hero.grounded,
+      air: skiing && !hero.grounded && !hero.sliding,
+      rail: skiing ? (hero.sliding?.speed ?? 0) : 0,
       down: skiing && hero.crashed > 0 && !hero.rising,
       flow,
       lift: Math.max(clamp(1 - toStation / LIFT_HEARD, 0, 1), onLift ? ON_THE_CHAIR : 0),
       fire: clamp(1 - this.fire.distanceTo(hero.pos) / FIRE_HEARD, 0, 1),
       indoors: this.world.lodge.howFarIn(cam.position),
       passing: this.passing(locals, cam),
+      party: playing ? smooth(PARTY_HEARD, 16, heard.toParty) * (heard.onRun ? 0.4 : 1) : 0,
+      storm: this.world.weather.snow,
+      avalanche: heard.avalanche,
     };
   }
 

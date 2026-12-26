@@ -16,6 +16,8 @@ export interface Scene {
   air: boolean;
   /** tumbling in the snow */
   down: boolean;
+  /** metres per second along a rail, or 0 */
+  rail: number;
   flow: number;
   /** how close these are, 0 to 1 */
   lift: number;
@@ -24,6 +26,12 @@ export interface Scene {
   indoors: number;
   /** someone who skis past: how close, 0 to 1, and on which side, -1 left to 1 right */
   passing: { near: number; side: number };
+  /** how loud the DJ on the summit is here, 0 to 1 */
+  party: number;
+  /** how hard it snows, 0 to 1 */
+  storm: number;
+  /** snow coming down the mountain behind: how close, 0 to 1 */
+  avalanche: number;
 }
 
 interface Hit {
@@ -69,10 +77,13 @@ export class Mixer {
   private bass: BiquadFilterNode;
   private muffle: BiquadFilterNode;
   private analyser: AnalyserNode;
+  /** the DJ on the summit: from far away only the bass gets through */
+  private party: GainNode;
+  private partyTone: BiquadFilterNode;
   private spectrum = new Uint8Array(256);
   private noise: AudioBuffer;
   /** empty until `learn` */
-  private loops?: Record<LoopName, Loop> & { passing: Loop };
+  private loops?: Record<LoopName, Loop> & { passing: Loop; rumble: Loop; rail: Loop };
   private hits?: Record<HitName, AudioBuffer[]>;
   private lastVersion: Partial<Record<HitName, number>> = {};
   private side: StereoPannerNode;
@@ -106,6 +117,8 @@ export class Mixer {
     this.analyser = context.createAnalyser();
     this.analyser.fftSize = 512;
     this.analyser.smoothingTimeConstant = 0.55;
+    this.party = this.volume(0, this.master);
+    this.partyTone = this.filter('lowpass', 300, 0.7, this.party);
     this.side = context.createStereoPanner();
     this.side.connect(this.effects);
 
@@ -120,6 +133,10 @@ export class Mixer {
     const song = (this.context as AudioContext).createMediaElementSource(player);
     song.connect(this.muffle);
     song.connect(this.analyser);
+  }
+
+  playParty(player: HTMLAudioElement) {
+    (this.context as AudioContext).createMediaElementSource(player).connect(this.partyTone);
   }
 
   /** Takes the sounds in, and starts those that go on, silently. */
@@ -148,6 +165,8 @@ export class Mixer {
       lift: run(loops.lift),
       fire: run(loops.fire),
       passing: run(loops.carve, this.side),
+      rumble: run(loops.powder),
+      rail: run(loops.scrape),
     };
     this.hits = Object.fromEntries(
       Object.entries(hits).map(([name, versions]) => [name, versions.map(buffer)]),
@@ -203,14 +222,18 @@ export class Mixer {
   }
 
   /** Flow opens the song up; a fall pushes it under the snow. */
-  private followMusic({ flow, air, down, riding }: Scene, dt: number) {
+  private followMusic({ flow, air, down, riding, party }: Scene, dt: number) {
     const open = 3800 + 16200 * clamp(flow * 2.2, 0, 1);
     const cutoff = !riding ? 20000 : down ? 420 : air ? 5200 : open;
     this.cutoff = damp(this.cutoff, cutoff, down ? 9 : 2.6, dt);
     this.duck = damp(this.duck, down ? 0.7 : 1, 5, dt);
     this.dipped = damp(this.dipped, 0, 5, dt);
     this.glide(this.muffle.frequency, this.cutoff);
-    this.glide(this.music.gain, MUSIC_VOLUME * this.duck * (1 - this.dipped), 0.03);
+    // close to the DJ there is only one song
+    const share = 1 - smooth(0.25, 0.75, party);
+    this.glide(this.music.gain, MUSIC_VOLUME * this.duck * (1 - this.dipped) * share, 0.03);
+    this.glide(this.party.gain, MUSIC_VOLUME * 1.15 * party ** 1.5 * (1 - this.dipped), 0.1);
+    this.glide(this.partyTone.frequency, 160 + 19000 * party ** 3, 0.1);
     this.glide(this.bass.gain, riding ? clamp(flow, 0, 1) * 4.5 : 0);
   }
 
@@ -221,11 +244,12 @@ export class Mixer {
   }
 
   /** Every speed and every way of turning has its own mix of gliding, cutting, scraping and loose snow. */
-  private followSnow({ playing, riding, speed, edge, skid, deep, air, down }: Scene) {
+  private followSnow({ playing, riding, speed, edge, skid, deep, air, down, rail }: Scene) {
     if (!this.loops) {
       return;
     }
     const { glide, carve, scrape, powder } = this.loops;
+    this.set(this.loops.rail, playing && rail ? 0.35 + 0.02 * rail : 0, 14000, 1.55 + 0.02 * rail);
     const touches = playing && riding && !air && !down ? 1 : 0;
     const moves = smooth(0.3, 5, speed);
     const fast = clamp(speed / 28, 0, 1);
@@ -259,15 +283,17 @@ export class Mixer {
     );
   }
 
-  private followSurroundings({ playing, speed, air, lift, fire, indoors, passing }: Scene) {
+  private followSurroundings(scene: Scene) {
+    const { playing, speed, air, lift, fire, indoors, passing, storm, avalanche } = scene;
     if (!this.loops) {
       return;
     }
     const { loops } = this;
     const fast = clamp(speed / 32, 0, 1);
     const on = playing ? 1 : 0;
-    const wind = (0.1 + 1.5 * fast ** 1.7) * (air ? 1.35 : 1);
+    const wind = (0.1 + 0.35 * storm + 1.5 * fast ** 1.7) * (air ? 1.35 : 1);
     this.set(loops.wind, on * wind * (1 - 0.85 * indoors), 500 + 6500 * fast, 0.8 + 0.6 * fast);
+    this.set(loops.rumble, on * avalanche * 1.6, 250 + 1400 * avalanche, 0.42 + 0.12 * avalanche);
     this.set(loops.lift, on * lift ** 1.5 * 0.75 * (1 - 0.8 * indoors), 600 + 5000 * lift);
     this.set(loops.fire, on * fire * 0.9);
     this.set(loops.passing, on * passing.near ** 1.6 * 0.8, 1500 + 9000 * passing.near, 0.95);

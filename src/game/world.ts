@@ -3,14 +3,23 @@ import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clamp, lerp } from '../math';
 import type { Heads } from '../people/shapes';
 import { Backdrop } from '../world/backdrop';
+import { Day } from '../world/day';
 import { Forest } from '../world/forest/forest';
+import { Lamps } from '../world/lamps';
 import { FLOOR_ABOVE_SNOW, Lodge } from '../world/lodge/lodge';
 import type { MapLine } from '../world/lodge/pictures';
-import type { SkyKey } from '../world/looks';
+import { SKIES, type SkyKey, type WeatherKey } from '../world/looks';
 import type { Mountain } from '../world/mountain';
-import { LIFT_X, LIMITS, LODGE, LENGTH as RUN_LENGTH } from '../world/pistes';
+import { addPark } from '../world/park';
+import { PARTY, Stage } from '../world/party/stage';
+import { LIFT_X, LIMITS, LODGE, PARK, LENGTH as RUN_LENGTH } from '../world/pistes';
 import { Props } from '../world/props/props';
 import { Terrain } from '../world/terrain';
+import { TREE, Village } from '../world/village/village';
+import { Weather } from '../world/weather';
+import { Birds } from '../world/wild/birds';
+import { Groomer } from '../world/wild/groomer';
+import { HERDS, Reindeer } from '../world/wild/reindeer';
 
 export interface Models {
   trees: GLTF;
@@ -30,15 +39,19 @@ export class World {
   forest!: Forest;
   props!: Props;
   lodge!: Lodge;
+  village!: Village;
+  stage!: Stage;
+  private reindeer!: Reindeer;
+  private birds!: Birds;
+  private groomer!: Groomer;
   back!: Backdrop;
-  sky!: SkyKey;
+  readonly day = new Day();
+  readonly weather = new Weather();
+  readonly lamps = new Lamps();
   private view = new THREE.Frustum();
   private projection = new THREE.Matrix4();
 
-  private constructor(
-    readonly mountain: Mountain,
-    private renderer: THREE.WebGLRenderer,
-  ) {
+  private constructor(readonly mountain: Mountain) {
     this.terrain = new Terrain(mountain);
   }
 
@@ -47,10 +60,9 @@ export class World {
     mountain: Mountain,
     renderer: THREE.WebGLRenderer,
     models: Models,
-    sky: SkyKey,
     step: (done: number) => void,
   ) {
-    const world = new World(mountain, renderer);
+    const world = new World(mountain);
     const { terrain, group } = world;
     for (let row = 0; terrain.addRow(row); row++) {
       if (row % 4 === 3) {
@@ -64,14 +76,32 @@ export class World {
     world.lodge = world.buildLodge(models.lodge);
     step(0.75);
     await pause();
-    world.forest = new Forest(mountain, terrain, models.trees, [
-      ...world.props.clearings,
-      { x: LODGE.x, s: LODGE.s, radius: world.lodge.radius + 3 },
-    ]);
+    world.village = new Village(world.props.site, world.lodge.materials, world.lamps);
+    addPark(world.props.site, world.lodge.materials);
+    world.reindeer = new Reindeer(world.props.site);
+    world.birds = new Birds(world.props.site);
+    world.groomer = new Groomer(world.props.site, world.lodge.materials);
+    world.stage = new Stage(world.props.site, world.lodge.materials, world.lamps);
+    world.forest = new Forest(
+      mountain,
+      terrain,
+      models.trees,
+      [
+        ...world.props.clearings,
+        ...world.village.clearings,
+        ...HERDS,
+        { x: PARTY.x, s: PARTY.s, radius: 26 },
+        { x: LODGE.x, s: LODGE.s, radius: world.lodge.radius + 3 },
+      ],
+      [TREE],
+    );
     step(0.85);
     await pause();
     group.add(terrain.group, world.forest.group, world.props.group, world.lodge.group);
-    await world.setSky(sky);
+    world.lamps.finish();
+    world.back = await Backdrop.make(renderer);
+    group.add(world.back.group);
+    world.light(true);
     step(1);
     return world;
   }
@@ -99,6 +129,7 @@ export class World {
       ...this.mountain.links.map((link) =>
         line('#8fb4cc', 5, link.def.from, link.def.to, (s) => link.centre(s)),
       ),
+      line(PARK.colour, 6, PARK.from, PARK.to, (s) => this.mountain.park.centre(s)),
       line('#20242b', 3, 0, RUN_LENGTH, () => LIFT_X),
       ...this.mountain.pistes.map((piste) =>
         line(piste.def.colour, 9, 0, RUN_LENGTH, (s) => piste.centre(s)),
@@ -106,15 +137,36 @@ export class World {
     ];
   }
 
-  /** Changes the time of day. */
-  async setSky(sky: SkyKey) {
-    const back = await Backdrop.make(sky, this.renderer);
-    this.back?.dispose();
-    this.back?.group.removeFromParent();
-    this.back = back;
-    this.sky = sky;
-    this.group.add(back.group);
-    this.terrain.paint(back.sunDir);
+  /** The time of day, by name. */
+  get sky(): SkyKey {
+    return this.day.key;
+  }
+  /** Turns the clock to another time of day. */
+  setSky(sky: SkyKey) {
+    this.day.set(SKIES.find(({ key }) => key === sky)!.hour);
+    this.light(true);
+  }
+  setWeather(weather: WeatherKey) {
+    this.weather.set(weather, true);
+    this.light(true);
+  }
+
+  /** Time goes by: the sun moves on, and clouds come and go. */
+  pass(dt: number, preview?: Day) {
+    this.day.update(dt);
+    this.weather.update(dt);
+    this.light(false, preview);
+  }
+  /** Everything that lives and drives up here. `person` is someone to be shy of. */
+  move(dt: number, cam: THREE.Vector3, person: THREE.Vector3) {
+    this.props.update(dt, cam);
+    this.reindeer.update(dt, cam, person);
+    this.birds.update();
+    this.groomer.update(dt, cam);
+  }
+  private light(now = false, day = this.day) {
+    this.back.light(day, this.weather);
+    this.terrain.followSun(this.back.sunDir, now);
   }
 
   /** Everything solid near a place, as upright cylinders. */

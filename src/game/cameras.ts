@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 import { clamp, damp, lerp, smooth } from '../math';
 import type { Skier } from '../skier/skier';
-import type { Ground, Mountain } from '../world/mountain';
-import type { Friends } from './friends';
+import type { Ground } from '../world/mountain';
 
 type Camera = THREE.PerspectiveCamera;
 /** How much of the way to go in `dt` seconds, for `lerp`. */
@@ -50,7 +49,7 @@ export class ChaseCamera {
   update(cam: Camera, skier: Skier, dt: number, time: number, beat: number) {
     const { speed, vel, crashed } = skier;
     const fast = clamp(speed / 34, 0, 1);
-    const air = skier.grounded ? 0 : 1;
+    const air = skier.grounded || skier.sliding ? 0 : 1;
     const goes = speed > 2.6 ? Math.atan2(vel.x, -vel.z) : skier.yaw;
     // on the way down it looks a little more straight down than you do
     const heading = goes * lerp(0.8, 1, smooth(1.1, 2.2, Math.abs(goes)));
@@ -101,72 +100,6 @@ export class ChaseCamera {
     cam.rotateZ(this.roll);
     this.fov = damp(this.fov, crashed ? 52 : 58 + fast * 22 + air * 3, 3, dt);
     setFov(cam, this.fov - beat * 0.7 * fast);
-  }
-}
-
-const SHOT_LENGTH = 9;
-
-/** Behind the menu: slow drone shots of the friends, cut every few seconds. */
-export class MenuCamera {
-  private pos = new THREE.Vector3();
-  private look = new THREE.Vector3();
-  private shot = 0;
-  private time = 0;
-
-  /** Starts a new shot, of a certain friend if you like. */
-  cut(friend?: number) {
-    this.shot = friend ?? this.shot;
-    this.time = 0;
-  }
-  /** The friend in the picture. */
-  get subject() {
-    return this.shot % 3;
-  }
-
-  update(cam: Camera, friends: Friends, track: Mountain, dt: number) {
-    const time = this.time;
-    this.time += dt;
-    const skier = friends.skiers[this.shot % friends.skiers.length];
-    const { x, y, z } = skier.pos;
-    const eye = new THREE.Vector3();
-    const target = skier.pos.clone();
-    switch (this.shot % 3) {
-      case 0: // low, ahead of the skier
-        eye.set(x + 5.5 - time * 0.3, 0, z - 13 + time * 0.7);
-        eye.y = track.height(eye.x, -eye.z) + 2.6;
-        target.y -= 0.5;
-        break;
-      case 1: // high behind, looking down the valley
-        eye.set(x - 8 + time * 0.5, y + 7.2, z + 13);
-        target.y -= 5;
-        target.z -= 24;
-        break;
-      default: // from the side
-        eye.set(x + 9, 0, z + 4 - time * 0.6);
-        eye.y = Math.max(track.height(eye.x, -eye.z) + 1.6, y + 2.4);
-        target.y -= 0.5;
-    }
-    // step aside for a jump that would block the view
-    const jump = track.jumps.find(
-      (j) => Math.abs(j.x - x) < 25 && -eye.z > j.s - j.len - 6 && skier.s < j.s + 6,
-    );
-    if (jump && Math.abs(eye.x - jump.x) < 11) {
-      eye.x = jump.x + (eye.x < jump.x ? -11 : 11);
-      eye.y = Math.max(eye.y, track.height(eye.x, -eye.z) + 3.4);
-    }
-    if (time < dt * 0.5) {
-      this.pos.copy(eye);
-      this.look.copy(target);
-    }
-    this.pos.lerp(eye, share(5, dt));
-    this.look.lerp(target, share(7, dt));
-    this.pos.y = Math.max(this.pos.y, track.height(this.pos.x, -this.pos.z) + 1);
-    cam.position.copy(this.pos);
-    cam.lookAt(this.look);
-    setFov(cam, 46);
-    if (this.time > SHOT_LENGTH) {
-      this.cut(this.shot + 1);
-    }
   }
 }
 

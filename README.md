@@ -6,6 +6,10 @@ One mountain with three runs side by side, a chairlift up the middle and a lodge
 another run on the way, take the lift back up for the view, or take your skis off and go for a walk. Others ski here too:
 they queue for the lift, and somebody always shares your chair.
 
+The day goes by while you play: noon, golden hour, dusk, and a night with floodlights, a headlamp and northern lights.
+Now and then it snows. On the summit a DJ plays to a dance floor with a view, beside Sunny Side is a terrain park with
+rails and boxes, and in the woods live reindeer. After fresh snow, keep an ear open: slopes can come loose.
+
     npm install
     npm run dev
 
@@ -24,7 +28,13 @@ Any audio file in this folder or in `music/` plays automatically (`music/` wins)
 game window. The game finds the beat itself. Songs are ignored by git and left out of builds; use
 `WITH_MUSIC=1 npm run build` to include them in a build for yourself.
 
+Put a second song next to the first and the DJ on the summit plays that one: the first by name is yours, the second is
+theirs. It fades in as you get closer.
+
 ## Controls
+
+In the menu, Left and Right cut to a preview of each run. Enter or Space starts the selected run. The film goes
+from midday to night on its own clock. Choose a time with **Ride at…** to see the mountain in the light you'll ski in.
 
 | Key | On snow | In the air |
 | --- | --- | --- |
@@ -38,6 +48,9 @@ Let go to stop a spin. The skis stay the way you land them, so half a turn means
 you back. A flip gets its feet down by itself. Over-rotate, clip a tree or land sideways and
 you tumble. Press Space during a fall to get up sooner.
 
+In the park, ski up the small ramp to get onto a rail or a box. Left and Right turn you on it, and laying the skis
+across is worth more. Hold and release Space to jump off, or slide to the end.
+
 When you stop, buttons at the bottom of the screen show what you can do there:
 
 | Key | |
@@ -46,9 +59,11 @@ When you stop, buttons at the bottom of the screen show what you can do there:
 | W, A, S, D or arrows | run, or walk with Shift |
 | W, A, S, D or arrows | on the lift: look around |
 | E | ride the lift, talk to someone, use the map or the gear rack in the lodge. On the lift: see it with your own eyes |
-| Space | on the lift: skip to the top. Otherwise stay on for the whole ride, about six minutes |
+| Space | on the lift: skip to the top. Otherwise stay on for the whole ride, about six minutes. On the dance floor: dance |
 
 Every trip from the top is scored, for the run you spent most of it on. The result shows beside the game; you keep going.
+
+The time of day and the weather are on the map: click one to go straight there, and time goes on from it.
 
 P or Esc pauses, R starts over, M mutes. Gamepads work too: Y is E, B is F.
 
@@ -59,10 +74,10 @@ screens and runs every frame.
 
 | Folder | What is in it |
 | --- | --- |
-| `src/game` | the game itself, on skis (`game.ts`), on foot (`on-foot.ts`) and on the lift (`on-lift.ts`), scoring (`run.ts`), the people you meet (`crowd.ts`) and those who ski (`locals.ts`), cameras, controls, drawing (`view.ts`, `post.ts`) |
+| `src/game` | the game itself, on skis (`game.ts`), on foot (`on-foot.ts`) and on the lift (`on-lift.ts`), scoring (`run.ts`), the people you meet (`crowd.ts`, `party.ts`) and those who ski (`locals.ts`), avalanches (`avalanche.ts`), cameras, controls, drawing (`view.ts`, `post.ts`) |
 | `src/skier` | ski physics (`skier.ts`), falls (`fall.ts`, `ragdoll.ts`), skeleton and poses (`model.ts`, `rig.ts`), skin, hair and cloth (`materials.ts`), gear |
 | `src/people` | walking, and everyone who isn't skiing: how they look, what they do and what they say |
-| `src/world` | the mountain (`pistes.ts` has the numbers, `mountain.ts` the shape), snow, sky, peaks, spray and trails, with `forest/`, `props/` and `lodge/` |
+| `src/world` | the mountain (`pistes.ts` has the numbers, `mountain.ts` the shape), snow, the clock (`day.ts`), weather, sky, peaks, spray and trails, with `forest/`, `props/`, `lodge/`, `village/`, `party/` and `wild/` (animals, the groomer) |
 | `src/audio` | music and beat finding, and the sounds: how each one is made (`samples.ts`) and mixed (`mixer.ts`). `src/game/foley.ts` decides when they play |
 | `src/ui` | `html.ts` has the pages, `ui.ts` makes them work, `style.css` |
 | `tools` | scripts that built `public/assets` (Python 3 with `tools/requirements.txt`, Blender, ffmpeg) |
@@ -78,12 +93,17 @@ screens and runs every frame.
 
 - **A run**: add an entry to `PISTES` in `src/world/pistes.ts`. Snow, trees, menu, maps and medals follow from it. Trails between
   runs are in `LINKS`.
+- **A shot in the menu**: `src/game/intro.ts` sets the order, camera moves and light. `src/game/friends.ts` puts the skiers
+  in place and steers them through the tricks.
 - **Someone in the lodge or the village**: the lists at the top of `src/game/crowd.ts`. What they say is in `src/people/lines.ts`.
+- **A house**: a line in `HOUSES` in `src/world/village/village.ts`.
+- **A rail or a box**: a line in `PARK.rails` in `src/world/pistes.ts`. The ramp in front comes by itself.
+- **A lamp**: `lamps.add` in a builder. Lamplight is painted on one map of the whole mountain, so a lamp costs nothing.
 - **More or fewer skiers**: the numbers at the top of `src/game/locals.ts`.
 - **Gear**: add an entry to `GEAR` in `src/skier/gear.ts`. New ones go last, because saved gear is stored by position.
 - **Something on the mountain**: write a builder in `src/world/props` that takes the `Site`, and call it in `props.ts`.
 - **A trick**: `src/skier/skier.ts` detects it, `src/game/run.ts` names it and gives points.
-- **A time of day**: `src/world/looks.ts` has the light, `public/assets/skies.json` what was measured from the photo.
+- **A time of day**: `src/world/looks.ts` has the light and the hour, `src/world/day.ts` turns the clock, `public/assets/skies.json` what was measured from the photo.
 
 ### Checking your work
 

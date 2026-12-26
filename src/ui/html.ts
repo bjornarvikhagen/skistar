@@ -1,8 +1,8 @@
 /** The pages of the interface as HTML. What the buttons do is in `ui.ts`. */
 import { GEAR, type Loadout, pick, SLOTS, type Slot } from '../skier/gear';
 import { bestScore } from '../storage';
-import { SKIES, type SkyKey } from '../world/looks';
-import { LENGTH, medalsFor, PISTES, type PisteDef } from '../world/pistes';
+import { SKIES, type SkyKey, WEATHERS, type WeatherKey } from '../world/looks';
+import { LENGTH, medalsFor, PARK, PISTES, type PisteDef } from '../world/pistes';
 import type { PisteMap } from './piste-map';
 
 export interface Result {
@@ -81,13 +81,14 @@ export const allScreens = () => /* html */ `
   <div id="wipe"><div><b class="show">ski$tar</b><i></i></div></div>`;
 
 /** The runs, the trails between them and the lift. `chosen` stands out; without it all have their own colour. */
-export function mapLines({ runs, links, lift }: PisteMap, chosen?: number) {
+export function mapLines({ runs, links, park, lift }: PisteMap, chosen?: number) {
   const line = (path: string, colour: string, width: number, more = '') =>
     `<path d="${path}" fill="none" stroke="${colour}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" ${more}/>`;
   const faint = 'opacity=".4"';
   return [
     line(lift, 'currentColor', 1.2, 'stroke-dasharray="4 4" opacity=".6"'),
     line(links, '#fff6e6', 2, chosen === undefined ? '' : faint),
+    line(park, PARK.colour, 3, chosen === undefined ? '' : faint),
     ...runs.map((path, i) =>
       chosen === undefined
         ? line(path, PISTES[i].colour, 4.5)
@@ -115,7 +116,7 @@ export function pisteCard(piste: PisteDef, index: number, isSelected: boolean, m
 export const skyName = (sky: SkyKey) => SKIES.find(({ key }) => key === sky)!.name;
 
 /** The map on its own screen: go anywhere, at any time of day. */
-export function mapCard(map: PisteMap, sky: SkyKey) {
+export function mapCard(map: PisteMap, sky: SkyKey, weather: WeatherKey) {
   const runs = PISTES.map(
     ({ name, level, colour, id }, i) => /* html */ `
       <button class="place" data-go="${i}">
@@ -125,6 +126,10 @@ export function mapCard(map: PisteMap, sky: SkyKey) {
   const skies = SKIES.map(
     ({ key, name }) =>
       `<button class="pill" data-sky="${key}" aria-pressed="${key === sky}">${name}</button>`,
+  );
+  const weathers = WEATHERS.map(
+    ({ key, name }) =>
+      `<button class="pill" data-weather="${key}" aria-pressed="${key === weather}">${name}</button>`,
   );
   return /* html */ `
     <div class="card wide">
@@ -136,6 +141,7 @@ export function mapCard(map: PisteMap, sky: SkyKey) {
           <button class="place" data-go="village"><i style="background:var(--sky)"></i><b>The village</b><small>The lodge and the lift</small></button>
         </div>
         <div class="row">${skies.join('')}</div>
+        <div class="row">${weathers.join('')}</div>
         <div class="row"><button class="pill go" id="m-close">Back</button></div>
       </div>
     </div>`;

@@ -2,7 +2,7 @@ import './style.css';
 import type * as THREE from 'three';
 import { clamp } from '../math';
 import { type Loadout, type Slot, saveGear } from '../skier/gear';
-import type { SkyKey } from '../world/looks';
+import type { SkyKey, WeatherKey } from '../world/looks';
 import type { Mountain } from '../world/mountain';
 import { PISTES } from '../world/pistes';
 import {
@@ -45,6 +45,7 @@ export interface UiEvents {
   /** start on foot by the lodge */
   village(): void;
   sky(sky: SkyKey): void;
+  weather(weather: WeatherKey): void;
   /** the next time of day */
   nextSky(): void;
   /** leave the gear room or the map */
@@ -195,12 +196,15 @@ export class UI {
     this.on.tick();
   }
   /** The time of day, on the menu button and on the map. */
-  showSky(sky: SkyKey) {
-    find('#b-sky').textContent = skyName(sky);
-    find('#map').innerHTML = mapCard(drawMap(this.mountain, 220, 420), sky);
+  showSky(sky: SkyKey, weather: WeatherKey) {
+    find('#b-sky').textContent = `Ride at ${skyName(sky).toLowerCase()}`;
+    find('#map').innerHTML = mapCard(drawMap(this.mountain, 220, 420), sky, weather);
     onClick('#m-close', () => this.on.back());
     for (const button of findAll('#map [data-sky]')) {
       button.onclick = () => this.on.sky(button.dataset.sky as SkyKey);
+    }
+    for (const button of findAll('#map [data-weather]')) {
+      button.onclick = () => this.on.weather(button.dataset.weather as WeatherKey);
     }
     for (const button of findAll('#map [data-go]')) {
       const { go } = button.dataset;
@@ -211,8 +215,9 @@ export class UI {
     find('#b-mute').textContent = muted ? 'Sound off' : 'Sound on';
   }
   song(name: string) {
-    const short = name.length > 34 ? `${name.slice(0, 32)}…` : name;
-    find('#songname').textContent = short || 'Add your song';
+    const label = find('#songname');
+    label.title = name;
+    label.textContent = name || 'Add your song';
   }
   /** The title swells to the music, and the flow bar pulses. */
   beat(beat: number, time: number) {

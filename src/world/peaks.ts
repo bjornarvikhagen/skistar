@@ -85,7 +85,7 @@ export function makePeaks({ texture, at }: Heights, uniforms: SkyUniforms) {
       vec4 wp=vec4(g.x, h*1.55-uAlt-drop-hole*(260.+h*.5), g.y, 1.); vW=wp.xyz;
       gl_Position=projectionMatrix*viewMatrix*wp; ${FAR_Z} }`,
     fragmentShader: /* glsl */ `${SKY_AT}
-    uniform sampler2D tH,tCliff,tDetail; uniform vec3 uAt,uSun,uSunCol,uSky,uFog,uFogSun; uniform float uTime; varying vec2 vM; varying vec3 vW;
+    uniform sampler2D tH,tCliff,tDetail; uniform vec3 uAt,uSun,uSunCol,uSky,uFog,uFogSun; uniform float uTime,uSnowing; varying vec2 vM; varying vec3 vW;
     void main(){
       vec4 t=texture2D(tH,vM); float c=cos(uAt.z),s=sin(uAt.z);
       vec3 det=texture2D(tDetail,vM*150.).xyz, det2=texture2D(tDetail,vM*37.).xyz;
@@ -112,6 +112,7 @@ export function makePeaks({ texture, at }: Heights, uniforms: SkyUniforms) {
       }
       float f=1.-exp(-pow(dist/42000.,1.15)); f=max(f,smoothstep(20000.,34000.,dist)*.93);
       f=mix(f,1.,.26*exp(-max(t.r,0.)/160.)*smoothstep(2000.,16000.,dist));      // valley haze
+      f=mix(f,1.,max(uCloud*.45,uSnowing*.985)); // hidden by falling snow
       vec3 h=mix(uFog,uFogSun,pow(max(dot(V,uSun),0.),6.));
       gl_FragColor=vec4(mix(col,h,f),1.); }`,
   });
