@@ -182,14 +182,16 @@ export const PARK = {
   /** the run it leaves and comes back to */
   beside: 0,
   from: 1290,
-  to: 1800,
+  to: 1905,
   half: 10,
   /** [metres down, metres to the right], as for the runs */
   line: [
     [1290, -128],
     [1390, -104],
-    [1700, -96],
-    [1800, -118],
+    [1690, -92],
+    [1755, -72],
+    [1845, -66],
+    [1905, -86],
   ] as [number, number][],
   rails: [
     { s: 1405, off: -4.4, length: 11, kind: 'box', shape: 'straight' },
@@ -202,6 +204,8 @@ export const PARK = {
   ] as RailDef[],
   /** the big jump: metres down, height, length and width */
   jump: { s: 1604, h: 1.5, len: 13, w: 9 },
+  /** the half-pipe at the bottom: from the middle, `floor` metres are flat, and the walls end `lip` metres out */
+  pipe: { from: 1738, to: 1856, height: 3, floor: 2, lip: 7.8 },
 };
 
 /** Open groomed ground: the summit, and the square in the village. */

@@ -106,9 +106,9 @@ export class Multiplayer {
     }
   }
 
-  nearDoor(reach: number) {
+  nearDoor(doorway: THREE.Vector3, reach: number) {
     for (const { latest, model } of this.riders.values()) {
-      if (latest?.mode === 'walk' && model.root.position.distanceTo(this.game.world.lodge.doorway) < reach) {
+      if (latest?.mode === 'walk' && model.root.position.distanceTo(doorway) < reach) {
         return true;
       }
     }

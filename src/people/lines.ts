@@ -1,7 +1,7 @@
 import type { Activity, Person } from './person';
 
 /** Where people talk. Nothing here names a real person, place or brand. */
-export type Where = 'lodge' | 'plaza' | 'summit' | 'lift' | 'queue' | 'party';
+export type Where = 'lodge' | 'cabin' | 'plaza' | 'summit' | 'lift' | 'queue' | 'party';
 
 export const LINES: Record<Where, string[]> = {
   lodge: [
@@ -17,6 +17,16 @@ export const LINES: Record<Where, string[]> = {
     "I'm way too warm in this jacket, and way too lazy to take it off.",
     "Don't tell me what my helmet hair looks like. Let me live in peace.",
     "Pull up a chair. The snow's not going anywhere.",
+  ],
+  cabin: [
+    "Oh, hello! Door's always open. Mostly because the latch is broken.",
+    'Kick the snow off your boots and come in, the stove just got going.',
+    'We bought this place for the quiet. Then somebody put a stage on the summit.',
+    "There's a mouse living behind the stove. We've agreed to disagree.",
+    'You can see the whole lift from that window. Better than television.',
+    'One log an hour, all night. I have a rota. The others call it a hobby.',
+    'The snow was up to the roof last year. We came in through the attic window.',
+    "Stay as long as you like. You're blocking the draught.",
   ],
   plaza: [
     'Morning! Or is it afternoon already? Left my watch in the other jacket.',

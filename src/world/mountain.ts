@@ -20,6 +20,7 @@ import {
   VILLAGE,
 } from './pistes';
 import { RAIL_HEIGHT, Rail } from './rails';
+import { type CabinDef, CabinPlan, HUTS, IN_VILLAGE, TO_THE_LEFT, TO_THE_RIGHT } from './village/plan';
 
 /** Small, medium and big: height, length and width in metres. */
 const KICK = [
@@ -70,6 +71,8 @@ export interface Slope {
   readonly rails: readonly Rail[];
   /** metres past the edge of the ski area: negative to the left, positive to the right, 0 inside */
   beside: Ground;
+  /** On the edge of a half-pipe: 1 on the right wall, -1 on the left, otherwise 0. */
+  lip?(x: number, s: number): number;
 }
 /** Somewhere to stand until the mountain is loaded. */
 export const FLAT: Slope = {
@@ -275,6 +278,20 @@ class Park extends Strip {
       return sum / ((2 * reach) / 5 + 1);
     });
   }
+  /** How much the walls of the half-pipe add, this far from its middle. */
+  pipe(x: number, s: number) {
+    const { from, to, height, floor, lip } = PARK.pipe;
+    if (s <= from || s >= to) {
+      return 0;
+    }
+    const out = Math.abs(x - this.centre(s));
+    if (out <= floor || out > lip + 9) {
+      return 0;
+    }
+    const there = smooth(from, from + 22, s) * (1 - smooth(to - 16, to, s));
+    const wall = Math.min(1, (out - floor) / (lip - floor)) ** 2;
+    return height * there * wall * (1 - smooth(lip + 1.4, lip + 9, out));
+  }
   missing(s: number) {
     const { from, to } = PARK;
     return 200 * (1 - smooth(from, from + 45, s) * (1 - smooth(to - 45, to, s)));
@@ -296,6 +313,8 @@ export class Mountain implements Slope {
   readonly rails: Rail[];
   readonly jumps: Jump[];
   readonly gates: Gate[];
+  /** the cabins, each on a level place */
+  readonly cabins: CabinPlan[] = [];
   private strips: Strip[];
   private base = new Profile();
   private n1 = makeNoise(SEED);
@@ -319,6 +338,15 @@ export class Mountain implements Slope {
     this.links = LINKS.map((def) => new Link(def, this.pistes));
     this.park = new Park(this.pistes[PARK.beside]);
     this.strips = [...this.pistes, ...this.links, this.park];
+    const huts = HUTS.map(({ piste: index, s, side, ...colours }): CabinDef => {
+      const piste = this.pistes[index];
+      const x = piste.centre(s) + side * (piste.half(s) + 11);
+      const turn = side > 0 ? TO_THE_LEFT : TO_THE_RIGHT;
+      return { kind: 'hut', x, s, turn, width: 5.6, depth: 6, walls: 2.6, ...colours };
+    });
+    for (const def of [...IN_VILLAGE, ...huts]) {
+      this.cabins.push(new CabinPlan(def, this.slope(def.x, def.s)));
+    }
     this.rails = PARK.rails.map((def) => {
       const end = (s: number) => {
         const x = this.park.centre(s) + def.off;
@@ -411,6 +439,15 @@ export class Mountain implements Slope {
 
   /** Snow surface without jumps. */
   ground(x: number, s: number) {
+    for (const cabin of this.cabins) {
+      if (Math.abs(s - cabin.s) < CabinPlan.reach && Math.abs(x - cabin.x) < CabinPlan.reach) {
+        return cabin.level(x, s, this.slope(x, s));
+      }
+    }
+    return this.slope(x, s);
+  }
+  /** The hillside before anything was built on it. */
+  private slope(x: number, s: number) {
     this.survey(x, s);
     const { away: e } = this;
     let y = this.level;
@@ -418,6 +455,7 @@ export class Mountain implements Slope {
     y += 0.16 * this.n2(x / 13, s / 17) * flat;
     const d = x - this.middle(x, s);
     y += 0.0016 * Math.min(d * d, 400) * flat;
+    y += this.park.pipe(x, s);
     if (e <= 0) {
       return y;
     }
@@ -443,6 +481,14 @@ export class Mountain implements Slope {
       }
     }
     return 0;
+  }
+  lip(x: number, s: number) {
+    const { from, to, lip } = PARK.pipe;
+    if (s < from + 16 || s > to - 10) {
+      return 0;
+    }
+    const out = x - this.park.centre(s);
+    return Math.abs(out) > lip - 0.1 && Math.abs(out) < lip + 0.7 ? Math.sign(out) : 0;
   }
   height(x: number, s: number) {
     return this.ground(x, s) + this.kicker(x, s);

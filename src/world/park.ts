@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lerp } from '../math';
 import { type LodgeMaterials, TILE } from './lodge/materials';
 import { Parts, timber } from './lodge/parts';
 import { PARK } from './pistes';
@@ -21,22 +22,66 @@ export function addPark(site: Site, materials: LodgeMaterials) {
       addBox(parts, site, rail, PAINT[i % PAINT.length]);
     }
   });
-  site.group.add(parts.build(materials));
+  addDye(parts, site);
+  site.group.add(parts.build(materials, ['paint']));
 
   const run = mountain.pistes[PARK.beside];
   const s = PARK.from - 34;
   putSign(site, [`${PARK.name} →`], PARK.colour, run.centre(s) + run.half(s) + 1, s, -0.25);
   putSign(
     site,
-    [PARK.name, 'Rails, boxes, one big jump'],
+    [PARK.name, 'Rails, a big jump, a half-pipe'],
     PARK.colour,
     mountain.park.centre(1372) - 8,
     1372,
     0.3,
   );
-  for (const at of [1390, 1450, 1512, 1590, 1655]) {
+  for (const at of [1390, 1450, 1512, 1590, 1655, 1765, 1800, 1832]) {
     for (const side of [-1, 1]) {
       addPennant(site, mountain.park.centre(at) + side * (PARK.half - 0.6), at, 1.7, PAINT[(at + side) & 3]);
+    }
+  }
+}
+
+/** Blue lines on the snow of the half-pipe: along both lips, and down the walls. Without them it is white on white. */
+function addDye(parts: Parts, { mountain }: Site) {
+  const { from, to, floor, lip } = PARK.pipe;
+  /** a strip through these places, given as metres from the middle and metres down */
+  const line = (places: [number, number][], width: number) => {
+    const position: number[] = [];
+    const index: number[] = [];
+    places.forEach(([out, s], i) => {
+      const [before, after] = [places[Math.max(i - 1, 0)], places[Math.min(i + 1, places.length - 1)]];
+      const along = Math.hypot(after[0] - before[0], after[1] - before[1]);
+      const [ax, as] = [(after[0] - before[0]) / along, (after[1] - before[1]) / along];
+      for (const side of [-1, 1]) {
+        const ps = s - (ax * side * width) / 2;
+        const x = mountain.park.centre(s) + out + (as * side * width) / 2;
+        position.push(x, mountain.ground(x, ps) + 0.03, -ps);
+      }
+      if (i) {
+        index.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2 - 1, i * 2 + 1, i * 2);
+      }
+    });
+    const strip = new THREE.BufferGeometry();
+    strip.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+    strip.setIndex(index);
+    strip.computeVertexNormals();
+    parts.add('cloth', strip, { tint: '#2f86d6' });
+  };
+  const steps = 90;
+  for (const side of [-1, 1]) {
+    const edge = Array.from({ length: steps + 1 }, (_, i): [number, number] => [
+      side * (lip + 0.15),
+      from + 12 + ((to - from - 20) * i) / steps,
+    ]);
+    line(edge, 0.3);
+    for (let s = from + 26; s < to - 14; s += 11) {
+      const wall = Array.from({ length: 12 }, (_, i): [number, number] => [
+        side * lerp(floor + 1.4, lip, i / 11),
+        s,
+      ]);
+      line(wall, 0.16);
     }
   }
 }

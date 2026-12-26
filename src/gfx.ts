@@ -94,7 +94,7 @@ export function patch<T extends THREE.Material>(mat: T, p: Patch = {}): T {
     f = f.replace('vec3 totalDiffuse =', `${LAMPS_ON}\n${LIGHT_ROOM}`);
     f = f.replace(
       '#include <opaque_fragment>',
-      '#include <opaque_fragment>\n gl_FragColor.rgb=haze(gl_FragColor.rgb,vWPos);',
+      '#include <opaque_fragment>\n gl_FragColor.rgb=max(haze(gl_FragColor.rgb,vWPos),0.); // never less than dark',
     );
     sh.vertexShader = v;
     sh.fragmentShader = f;

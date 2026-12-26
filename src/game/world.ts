@@ -76,7 +76,7 @@ export class World {
     world.lodge = world.buildLodge(models.lodge);
     step(0.75);
     await pause();
-    world.village = new Village(world.props.site, world.lodge.materials, world.lamps);
+    world.village = new Village(world.props.site, world.lodge.materials, models.lodge, world.lamps);
     addPark(world.props.site, world.lodge.materials);
     world.reindeer = new Reindeer(world.props.site);
     world.birds = new Birds(world.props.site);
@@ -181,7 +181,11 @@ export class World {
 
   /** Where the feet of someone walking are: the snow, or a floor. */
   floor(x: number, z: number) {
-    return this.lodge.floorAt(x, z) ?? this.mountain.height(x, -z);
+    return this.boards(x, z) ?? this.mountain.height(x, -z);
+  }
+  /** Height of the boards someone stands on, in the lodge or a cabin, or null on the snow. */
+  boards(x: number, z: number) {
+    return this.lodge.floorAt(x, z) ?? this.village.cabins.floorAt(x, z);
   }
 
   /** What someone on foot needs to know. */
@@ -193,22 +197,31 @@ export class World {
   };
 
   deep(x: number, z: number) {
-    return this.lodge.floorAt(x, z) === null ? this.mountain.deep(x, -z) : 0;
+    return this.boards(x, z) === null ? this.mountain.deep(x, -z) : 0;
   }
   isIndoors(p: THREE.Vector3) {
-    return this.lodge.isInside(p);
+    return this.lodge.isInside(p) || this.village.cabins.isInside(p);
+  }
+  /** 0 outside, 1 well inside, smooth through the door. Good for exposure and sound. */
+  howFarIn(p: THREE.Vector3) {
+    return Math.max(this.lodge.howFarIn(p), this.village.cabins.howFarIn(p));
+  }
+  /** Keeps skis, and people who fall, out of every house. Returns false if `p` was outside. */
+  keepOut(p: THREE.Vector3, radius: number) {
+    return this.lodge.keepOut(p, radius) || this.village.cabins.keepOut(p, radius);
   }
   /** How far a camera sees from one point towards another before a wall, 0 to 1. */
   sightLine(from: THREE.Vector3, to: THREE.Vector3) {
-    return this.lodge.sightLine(from, to);
+    return Math.min(this.lodge.sightLine(from, to), this.village.cabins.sightLine(from, to));
   }
 
   /** Moves someone on foot out of trees, towers and walls, and keeps them on the mountain. */
   push(p: THREE.Vector3, radius: number, onSkis = false) {
     if (onSkis) {
-      this.lodge.keepOut(p, radius);
+      this.keepOut(p, radius);
     } else {
       this.lodge.push(p, radius);
+      this.village.cabins.push(p, radius);
     }
     this.obstacles(p.x, p.z, (x, z, r, top) => {
       const [dx, dz] = [p.x - x, p.z - z];

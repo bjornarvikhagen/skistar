@@ -28,11 +28,13 @@ export function collide(world: World, skier: Skier): Near[] {
     return near;
   }
   const free = pos.clone();
-  if (world.lodge.keepOut(free, 0.35)) {
+  if (world.keepOut(free, 0.35)) {
     const wall = pos.clone().multiplyScalar(2).sub(free); // as far inside as they have to go out
     pos.copy(free);
-    const onStairs = pos.distanceTo(world.lodge.doorway) < STAIRS_REACH;
-    skier.crash(onStairs ? 'Took the stairs' : 'Hugged the lodge', wall);
+    const { lodge } = world;
+    const onStairs = pos.distanceTo(lodge.doorway) < STAIRS_REACH;
+    const isLodge = pos.distanceTo(lodge.group.position) < lodge.radius;
+    skier.crash(onStairs ? 'Took the stairs' : isLodge ? 'Hugged the lodge' : 'Knocked on the door', wall);
     return near;
   }
   const check = (thing: Near['thing'], radius: number, why: string) => {

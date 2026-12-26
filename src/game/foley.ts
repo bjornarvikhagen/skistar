@@ -93,7 +93,7 @@ export class Foley {
     if (model.footfalls !== this.footfalls) {
       this.footfalls = model.footfalls;
       if (mode === 'walk' && walking > 0.3) {
-        sound.step(world.lodge.floorAt(pos.x, pos.z) !== null, walking > 2.2, this.deep(pos.x, pos.z));
+        sound.step(world.boards(pos.x, pos.z) !== null, walking > 2.2, this.deep(pos.x, pos.z));
       }
     }
     const skates = mode === 'ski' && hero.grounded && !hero.crashed && hero.speed > 0.4;
@@ -139,14 +139,24 @@ export class Foley {
   }
 
   private door({ hero }: Heard) {
-    const { lodge } = this.world;
-    if (lodge.someoneAtDoor !== this.wasDoorOpen) {
-      this.wasDoorOpen = lodge.someoneAtDoor;
-      const near = clamp(1.2 - lodge.doorway.distanceTo(hero.pos) / DOOR_HEARD, 0, 1);
+    const { lodge, village } = this.world;
+    const cabin = village.cabins.nearest(hero.pos);
+    const house = cabin.away(hero.pos) < lodge.doorway.distanceTo(hero.pos) ? cabin : lodge;
+    if (house.someoneAtDoor !== this.wasDoorOpen) {
+      this.wasDoorOpen = house.someoneAtDoor;
+      const near = clamp(1.2 - house.doorway.distanceTo(hero.pos) / DOOR_HEARD, 0, 1);
       if (near > 0) {
         this.sound.door(near);
       }
     }
+  }
+
+  /** The fire in the lodge, or more softly the stove in a cabin. */
+  private crackle({ pos }: Heard['hero']) {
+    const { cabins } = this.world.village;
+    const heard = (at: THREE.Vector3) => clamp(1 - at.distanceTo(pos) / FIRE_HEARD, 0, 1);
+    const stove = cabins.isInside(pos) ? heard(cabins.nearest(pos).fire) * 0.7 : 0;
+    return Math.max(heard(this.fire), stove);
   }
 
   private scene(heard: Heard): Scene {
@@ -168,8 +178,8 @@ export class Foley {
       down: skiing && hero.crashed > 0 && !hero.rising,
       flow,
       lift: Math.max(clamp(1 - toStation / LIFT_HEARD, 0, 1), onLift ? ON_THE_CHAIR : 0),
-      fire: clamp(1 - this.fire.distanceTo(hero.pos) / FIRE_HEARD, 0, 1),
-      indoors: this.world.lodge.howFarIn(cam.position),
+      fire: this.crackle(hero),
+      indoors: this.world.howFarIn(cam.position),
       passing: this.passing(locals, cam),
       party: playing ? smooth(PARTY_HEARD, 16, heard.toParty) * (heard.onRun ? 0.4 : 1) : 0,
       storm: this.world.weather.snow,

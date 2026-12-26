@@ -203,7 +203,7 @@ export class Game {
     for (const skier of this.skiers) {
       skier.track = mountain;
       skier.solids = (x, z, visit) => world.obstacles(x, z, visit);
-      skier.walls = (p, radius) => world.lodge.keepOut(p, radius);
+      skier.walls = (p, radius) => world.keepOut(p, radius);
     }
     hero.solids = (x, z, visit) => {
       world.obstacles(x, z, visit);
@@ -462,7 +462,7 @@ export class Game {
     }
     if (mode === 'walk') {
       const { pos, yaw } = foot.walker;
-      if (world.lodge.floorAt(pos.x, pos.z) !== null) {
+      if (world.boards(pos.x, pos.z) !== null) {
         return; // nobody skis in there
       }
       foot.stop();
@@ -652,7 +652,7 @@ export class Game {
           },
         });
       }
-      if (world.lodge.floorAt(hero.pos.x, hero.pos.z) === null) {
+      if (world.boards(hero.pos.x, hero.pos.z) === null) {
         actions.push({ key: 'F', label: 'Skis on', run: () => this.foot.stepIn() });
       }
     } else if (hero.grounded && speed < 2.5) {
@@ -807,10 +807,14 @@ export class Game {
       }
       this.snowfall.update(Math.max(world.weather.snow, preview?.snow ?? 0));
       this.confetti.update(dt);
-      world.lodge.someoneAtDoor =
-        (this.mode === 'walk' && hero.pos.distanceTo(world.lodge.doorway) < DOOR_REACH) ||
-        this.multiplayer.nearDoor(DOOR_REACH);
+      const { cabins } = world.village;
+      for (const house of [world.lodge, ...cabins.list]) {
+        house.someoneAtDoor =
+          (this.mode === 'walk' && hero.pos.distanceTo(house.doorway) < DOOR_REACH) ||
+          this.multiplayer.nearDoor(house.doorway, DOOR_REACH);
+      }
       world.lodge.update(dt, beat, view.cam.position);
+      cabins.update(dt, view.cam.position);
       this.party.update(dt, sound.partyBeat(beat), view.cam.position);
       this.crowd.update(dt, U.uBeat.value, view.cam.position, hero.pos);
       this.locals.update(dt, view.cam.position, this.snow, hero.pos, this.mode === 'ski' && hero.speed > 6);
@@ -843,6 +847,7 @@ export class Game {
       ((state === 'map' || state === 'gear') && this.cameFrom === 'hud');
     this.multiplayer.tick(dt, this.gear, onMountain);
     world.show(view.cam);
+    this.dust.visible = !world.isIndoors(view.cam.position);
     const visible = this.skiers.filter((skier) => skier.model.root.visible);
     for (const { model } of visible) {
       model.shade();
@@ -853,7 +858,7 @@ export class Game {
     view.aimShadows(ground, world.back.sunDir);
     view.draw(dt, {
       blur: skiing ? smooth(17, 40, hero.speed) * 0.095 : filming ? this.intro.blur : 0,
-      exposure: lerp(world.back.look.exposure, INDOOR_EXPOSURE, world.lodge.howFarIn(view.cam.position)),
+      exposure: lerp(world.back.look.exposure, INDOOR_EXPOSURE, world.howFarIn(view.cam.position)),
     });
   }
 

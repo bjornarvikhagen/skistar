@@ -35,7 +35,7 @@ const PACKED = {
 
 /** Specks of light from the mirror ball at \`uBall\`, wandering over floor, walls and roof. */
 const SPECKS = /* glsl */ `
-  if(uRoom.w>.5){ vec3 r=toRoom(vWPos-uRoom.xyz)-uBall; float far=length(r); vec3 d=r/far;
+  if(uRoom[0].w>.5){ vec3 r=toRoom(vWPos-uRoom[0].xyz,0)-uBall; float far=length(r); vec3 d=r/far;
     vec2 a=vec2((atan(d.x,d.z)+uTime*.22)*7.,asin(clamp(d.y,-1.,1.))*9.); vec2 c=floor(a); vec2 f=fract(a)-.5+(hash3(c).xy-.5)*.5;
     float on=step(.45,hash1(c+7.)); vec3 tone=mix(vec3(1.,.42,.25),mix(vec3(1.,.8,.35),vec3(.35,.7,1.),step(.6,hash1(c+3.))),.75);
     totalEmissiveRadiance+=diffuseColor.rgb*tone*on*smoothstep(.17,.09,length(f*vec2(1.,1.)))*(.55+1.6*uBeat)*exp(-far*.22)*uSpecks; }`;
@@ -46,7 +46,7 @@ export const feet = { value: Array.from({ length: FEET }, () => new THREE.Vector
 
 const SHADE_HEAD = `uniform sampler2D tShade; uniform vec3 uFeet[${FEET}]; float shade_;`;
 /** Worked out before the room is lit, used on all of its light. */
-const SHADE = /* glsl */ `{ vec3 r=toRoom(vWPos-uRoom.xyz); shade_=texture2D(tShade,r.xz/(uRoomShape.xy*2.)+.5).r;
+const SHADE = /* glsl */ `{ vec3 r=toRoom(vWPos-uRoom[0].xyz,0); shade_=roomHere()==0?texture2D(tShade,r.xz/(uRoomShape[0].xy*2.)+.5).r:1.;
   for(int i=0;i<${FEET};i++){ vec3 d=vWPos-uFeet[i]; shade_*=1.-.6*exp(-dot(d.xz,d.xz)*9.)*step(abs(d.y),.8); } }
   material.diffuseContribution*=shade_; material.specularColorBlended*=shade_;`;
 

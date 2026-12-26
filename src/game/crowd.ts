@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { lineFor } from '../people/lines';
 import { type Activity, Person, type PersonModels } from '../people/person';
 import { LENGTH } from '../world/pistes';
+import type { Cabin } from '../world/village/cabins';
 import type { World } from './world';
 
 /** Who is in the lodge: which kind of place, how many of them, and what they do there. */
@@ -54,6 +55,8 @@ export class Crowd {
   /** who is talking to the player, the way they faced before, and seconds left */
   private talking?: { person: Person; yaw: number; left: number };
   private indoors: Person[] = [];
+  /** who is in which cabin */
+  private guests: { person: Person; cabin: Cabin }[] = [];
   private turn = new THREE.Quaternion();
 
   constructor(
@@ -77,6 +80,15 @@ export class Crowd {
         person.place(spot.at, spot.yaw, spot.seat);
         this.standing.push(person);
         this.indoors.push(person);
+      }
+    }
+    for (const cabin of world.village.cabins.list) {
+      for (const { activity, at, yaw, seat } of cabin.people) {
+        const person = invite(activity, true);
+        person.hasMug = activity === 'sit';
+        person.place(at, yaw, seat);
+        this.standing.push(person);
+        this.guests.push({ person, cabin });
       }
     }
     for (const { x, s, at, activity } of OUTDOORS) {
@@ -118,6 +130,9 @@ export class Crowd {
     if (!isSeated(person)) {
       person.walker.yaw = Math.atan2(to.x - pos.x, -(to.z - pos.z));
     }
+    if (this.guests.some((guest) => guest.person === person)) {
+      return lineFor(person, 'cabin');
+    }
     return pos.z > -100 ? lineFor(person, 'summit') : lineFor(person);
   }
   /** The one who talked goes back to what they were doing. */
@@ -154,6 +169,11 @@ export class Crowd {
     }
     for (const person of this.standing) {
       const { root } = person.model;
+      const home = this.guests.find((guest) => guest.person === person)?.cabin;
+      root.visible = home?.inside.visible ?? true;
+      if (!root.visible) {
+        continue; // behind walls, and nobody is there to see
+      }
       if (!isSeated(person)) {
         this.turn.setFromAxisAngle(UP, -person.walker.yaw);
         root.quaternion.slerp(this.turn, 1 - Math.exp(-6 * dt));
@@ -165,6 +185,9 @@ export class Crowd {
     }
     if (cam.distanceTo(world.lodge.group.position) < 60) {
       world.lodge.shadePeople([player, ...this.indoors.map(({ model }) => model.root.position)]);
+    } else {
+      const near = this.guests.filter(({ cabin }) => cabin.inside.visible);
+      world.lodge.shadePeople([player, ...near.map(({ person }) => person.model.root.position)]);
     }
   }
 

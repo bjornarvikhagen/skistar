@@ -66,8 +66,13 @@ export const WOODPILE = { x0: -6.6, x1: -2.9, z: -6.62, height: 1.25 };
 export const SKI_RACK = { x0: 6.4, x1: 8.7, z: -6.55 };
 export const SIGN = { x: -2.55, z: -8.35, turn: Math.PI - 0.25, scale: 0.72 };
 
+export interface Point {
+  x: number;
+  y: number;
+  z: number;
+}
 /** Something you can't walk through: an upright box. */
-interface Solid {
+export interface Solid {
   x0: number;
   x1: number;
   z0: number;
@@ -75,7 +80,7 @@ interface Solid {
   y0: number;
   y1: number;
 }
-const box = (x: number, z: number, halfX: number, halfZ: number, y0: number, y1: number): Solid => ({
+export const box = (x: number, z: number, halfX: number, halfZ: number, y0: number, y1: number): Solid => ({
   x0: x - halfX,
   x1: x + halfX,
   z0: z - halfZ,
@@ -196,7 +201,8 @@ export function keepOut(p: THREE.Vector3, radius: number) {
   return leave(HOUSE, p, radius);
 }
 
-function leave(solids: typeof SOLIDS, p: THREE.Vector3, radius: number) {
+/** Moves `p` out of all of these. Returns false if it was outside already. */
+export function leave(solids: Solid[], p: Point, radius: number) {
   for (let round = 0; round < 6; round++) {
     let moved = false;
     for (const { x0, x1, z0, z1, y0, y1 } of solids) {
@@ -228,12 +234,32 @@ function leave(solids: typeof SOLIDS, p: THREE.Vector3, radius: number) {
   return true;
 }
 
+/** A gabled roof along z: half the width it rests on, its height there, how steep it is, and how far it reaches. */
+export interface Shell {
+  x: number;
+  eaves: number;
+  pitch: number;
+  /** metres from the middle to its lower edge, and where it begins and ends along z */
+  reach: number;
+  from: number;
+  to: number;
+}
+export interface Walls {
+  shell: Shell;
+  solids: Solid[];
+}
+const LODGE_WALLS: Walls = {
+  shell: { ...ROOM_SHAPE, reach: ROOM_SHAPE.x + 1.1, from: PORCH_EDGE, to: ROOM_SHAPE.z + 0.7 },
+  solids: WALLS,
+};
+export const sightLine = (from: Point, to: Point) => sightThrough(LODGE_WALLS, from, to);
+
 /** How much of the way from one point to another is free of walls and roof, 0 to 1. */
-export function sightLine(from: THREE.Vector3, to: THREE.Vector3, space = 0.22): number {
+export function sightThrough({ shell, solids }: Walls, from: Point, to: Point, space = 0.22): number {
   let free = 1;
   const a = [from.x, from.y, from.z];
   const d = [to.x - a[0], to.y - a[1], to.z - a[2]];
-  for (const { x0, x1, z0, z1, y0, y1 } of WALLS) {
+  for (const { x0, x1, z0, z1, y0, y1 } of solids) {
     const low = [x0 - space, y0 - space, z0 - space];
     const high = [x1 + space, y1 + space, z1 + space];
     let enter = 0;
@@ -256,8 +282,7 @@ export function sightLine(from: THREE.Vector3, to: THREE.Vector3, space = 0.22):
   }
   // each half of the roof is a plane; only the part above the lodge counts
   for (const side of [-1, 1]) {
-    const above = (p: number[]) =>
-      p[1] - (ROOM_SHAPE.eaves + (ROOM_SHAPE.x - side * p[0]) * ROOM_SHAPE.pitch) + space;
+    const above = (p: number[]) => p[1] - (shell.eaves + (shell.x - side * p[0]) * shell.pitch) + space;
     const start = above(a);
     const end = above([to.x, to.y, to.z]);
     if (start < 0 === end < 0) {
@@ -266,8 +291,7 @@ export function sightLine(from: THREE.Vector3, to: THREE.Vector3, space = 0.22):
     const t = start / (start - end);
     const x = a[0] + d[0] * t;
     const z = a[2] + d[2] * t;
-    const covered =
-      x * side >= 0 && Math.abs(x) < ROOM_SHAPE.x + 1.1 && z > PORCH_EDGE && z < ROOM_SHAPE.z + 0.7;
+    const covered = x * side >= 0 && Math.abs(x) < shell.reach && z > shell.from && z < shell.to;
     if (covered && t < free) {
       free = Math.max(0, t);
     }

@@ -4,7 +4,8 @@ A sunny 3D downhill skiing game about style and flow. Runs in the browser.
 
 One mountain with three runs side by side, a chairlift up the middle and a lodge in the village. Ski down, change to
 another run on the way, take the lift back up for the view, or take your skis off and go for a walk. Others ski here too:
-they queue for the lift, and somebody always shares your chair.
+they queue for the lift, and somebody always shares your chair. The cabins in the
+village and beside the runs are open too: a bakery, a ski workshop, places to sleep, and a stove in every one.
 
 The day goes by while you play: noon, golden hour, dusk, and a night with floodlights, a headlamp and northern lights.
 Now and then it snows. On the summit a DJ plays to a dance floor with a view, beside Sunny Side is a terrain park with
@@ -49,7 +50,8 @@ you back. A flip gets its feet down by itself. Over-rotate, clip a tree or land 
 you tumble. Press Space during a fall to get up sooner.
 
 In the park, ski up the small ramp to get onto a rail or a box. Left and Right turn you on it, and laying the skis
-across is worth more. Hold and release Space to jump off, or slide to the end.
+across is worth more. Hold and release Space to jump off, or slide to the end. At the
+bottom is a half-pipe: ride up over the blue line and you fly.
 
 When you stop, buttons at the bottom of the screen show what you can do there:
 
@@ -96,7 +98,7 @@ screens and runs every frame.
 - **A shot in the menu**: `src/game/intro.ts` sets the order, camera moves and light. `src/game/friends.ts` puts the skiers
   in place and steers them through the tricks.
 - **Someone in the lodge or the village**: the lists at the top of `src/game/crowd.ts`. What they say is in `src/people/lines.ts`.
-- **A house**: a line in `HOUSES` in `src/world/village/village.ts`.
+- **A cabin**: an entry in `IN_VILLAGE` or `HUTS` in `src/world/village/plan.ts`. Its kind decides where the furniture stands (`LAYOUTS`, in the same file) and what it looks like (`furnish.ts`). The snow is levelled under it by itself.
 - **A rail or a box**: a line in `PARK.rails` in `src/world/pistes.ts`. The ramp in front comes by itself.
 - **A lamp**: `lamps.add` in a builder. Lamplight is painted on one map of the whole mountain, so a lamp costs nothing.
 - **More or fewer skiers**: the numbers at the top of `src/game/locals.ts`.

@@ -796,29 +796,111 @@ describe('the game', { concurrency: 4 }, () => {
       assert.ok(inside > 0.5);
     }));
 
-  test('the village: every house is solid, and stands clear of the ways through', () =>
+  test('the half-pipe: up the walls, into the air and down again, wall after wall', () =>
     play({}, async (game) => {
+      await game.clickMap(0);
+      await game.isRiding(0);
+      const ride = await game.page.evaluate(() => {
+        const { game: g } = window;
+        const { hero, mountain } = g;
+        g.manual = true;
+        g.view.draw = () => {};
+        g.count = 0.01;
+        for (let i = 0; i < 4; i++) {
+          g.tick(1 / 60);
+        }
+        const { keys } = g.controls;
+        const from = 1735;
+        hero.reset(from, mountain.park.centre(from));
+        hero.vel.set(0, -4, -15);
+        let side = 1;
+        let flights = 0;
+        let falls = 0;
+        let highest = 0;
+        let wasUp = false;
+        for (let i = 0; i < 1500 && hero.s < 1862; i++) {
+          const out = hero.pos.x - mountain.park.centre(hero.s);
+          const isUp = !hero.grounded && !hero.crashed;
+          if (isUp && !wasUp) {
+            flights++;
+          }
+          if (hero.grounded && out * side > 7) {
+            side = -side;
+          }
+          if (isUp) {
+            highest = Math.max(highest, hero.pos.y - mountain.height(hero.pos.x, hero.s));
+          }
+          wasUp = isUp;
+          keys.clear();
+          if (hero.grounded && Math.abs(hero.yaw - side * 0.8) > 0.08) {
+            keys.add(hero.yaw < side * 0.8 ? 'ArrowRight' : 'ArrowLeft');
+          }
+          const wasDown = !!hero.crashed;
+          g.tick(1 / 60);
+          falls += hero.crashed && !wasDown ? 1 : 0;
+        }
+        keys.clear();
+        return { flights, falls, highest, s: hero.s };
+      });
+      assert.ok(ride.flights >= 3, JSON.stringify(ride));
+      assert.equal(ride.falls, 0);
+      assert.ok(ride.highest > 0.8 && ride.highest < 3.5, `${ride.highest} m over the snow`);
+      assert.ok(ride.s > 1860);
+    }));
+
+  test('the village: few cabins, clear of the ways through, and every one can be entered', () =>
+    play({}, async (game) => {
+      const { page } = game;
       const inTheWay = await game.read(`(() => {
         const free = [[36, 2084], [22, 2060], [-24, 2088], [10, 2104], [0, 2066], [30, 2020], [-66, 2020], [96, 2020]];
         const p = game.hero.pos.clone();
-        return free.filter(([x, s]) => { p.set(x, 0, -s); game.world.obstacles(x, -s, () => {}); game.world.push(p, 0.3);
+        return free.filter(([x, s]) => { p.set(x, 0, -s); game.world.push(p, 0.3);
           return Math.hypot(p.x - x, p.z + s) > 0.6; }); })()`);
       assert.deepEqual(inTheWay, []);
       await game.walkInVillage();
-      // straight at the chapel from the square
-      await game.goTo(-30, 2134);
-      await game.page.evaluate(() => {
-        window.game.manual = true;
-        const { foot, hero, world } = window.game;
-        for (let i = 0; i < 600; i++) {
-          hero.pos.z -= 0.05;
-          world.push(hero.pos, 0.3);
-        }
-        foot.walker.pos.copy(hero.pos);
+      const visits = await page.evaluate(() => {
+        const { game: g } = window;
+        g.manual = true;
+        const draw = g.view.draw;
+        g.view.draw = () => {};
+        const { cabins } = g.world.village;
+        const seen = cabins.list.map((cabin) => {
+          const { kind } = cabin.plan;
+          g.foot.start(cabin.door.at, cabin.door.yaw);
+          for (let i = 0; i < 40; i++) {
+            g.tick(1 / 60);
+          }
+          g.controls.keys.add('KeyW');
+          let steps = 0;
+          while (steps++ < 240 && g.world.howFarIn(g.hero.pos) < 1) {
+            g.tick(1 / 60);
+          }
+          for (let i = 0; i < 70; i++) {
+            g.tick(1 / 60);
+          }
+          g.controls.keys.clear();
+          const inside = g.world.isIndoors(g.hero.pos);
+          const { gear } = g.hero.model;
+          for (let i = 0; i < 60; i++) {
+            g.tick(1 / 60);
+          }
+          const camera = g.world.isIndoors(g.view.cam.position);
+          const [{ at }] = cabin.people;
+          const host = g.crowd.near(at);
+          const line = host && g.crowd.talk(host, g.hero.pos).line;
+          return { kind, inside, gear, camera, hasRoom: cabin.inside.visible, talks: line?.length > 5 };
+        });
+        g.view.draw = draw;
+        return seen;
       });
-      const { x, s } = await game.read('({ x: game.hero.pos.x, s: game.hero.s })');
-      const isInside = Math.abs(x + 30) < 2.4 && s > 2142.5 && s < 2151;
-      assert.ok(!isInside, `ended up at ${x}, ${s}`);
+      assert.equal(visits.length, 7);
+      for (const { kind, ...visit } of visits) {
+        assert.deepEqual(
+          visit,
+          { inside: true, gear: 'off', camera: true, hasRoom: true, talks: true },
+          kind,
+        );
+      }
     }));
 
   test('night at the afterski: no broken pixels, which the glow would smear into black blocks', () =>

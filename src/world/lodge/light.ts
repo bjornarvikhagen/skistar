@@ -3,11 +3,26 @@ import { LAMPS, ROOM } from '../../indoors';
 import { BALL } from './furniture';
 import { BAR, HEARTH, ROOM_SHAPE, TABLES } from './plan';
 
+export interface Lamp {
+  at: [number, number, number];
+  colour: string;
+  power: number;
+  /** it has a shade, so it lights downwards */
+  shade?: boolean;
+}
+interface LitRoom {
+  at: THREE.Vector3;
+  turn: number;
+  /** half the width, half the depth, height of the walls, steepness of the roof */
+  shape: [number, number, number, number];
+  /** the first one is a fire */
+  lamps: Lamp[];
+}
+
 /** Where the lamps are, and what colour and strength. Several real ones near each other count as one. */
-const GLOW = '#ffe0be';
-const FIRE = 0;
+export const GLOW = '#ffe0be';
 const DISCO = 4;
-const lamps: { at: [number, number, number]; colour: string; power: number; shade?: boolean }[] = [
+const lamps: Lamp[] = [
   { at: [0, 0.95, HEARTH.front - 0.25], colour: '#ffc592', power: 17 },
   ...TABLES.map(({ x, z }) => ({
     at: [x, 2.05, z] as [number, number, number],
@@ -24,39 +39,67 @@ const lamps: { at: [number, number, number]; colour: string; power: number; shad
   { at: [0, 2.55, -7.7], colour: '#ffcb90', power: 8 },
 ];
 
-/** Tells every material where the room is and how it is lit. */
-export class RoomLight {
-  private colours = lamps.map(({ colour, power }) => new THREE.Color(colour).multiplyScalar(power));
+/** Lights one of the rooms that the materials know about. The first lamp is a fire. */
+export class Lighting {
+  private colours: THREE.Color[] = [];
   private time = 0;
 
-  constructor(at: THREE.Vector3, turn: number) {
-    ROOM.uRoom.value.set(at.x, at.y, at.z, 1);
-    ROOM.uRoomTurn.value.set(Math.cos(turn), Math.sin(turn));
-    ROOM.uRoomShape.value.set(ROOM_SHAPE.x, ROOM_SHAPE.z, ROOM_SHAPE.eaves, ROOM_SHAPE.pitch);
+  constructor(private room: number) {}
+
+  /** Tells every material where the room is and how it is lit. */
+  move({ at, turn, shape, lamps: list }: LitRoom) {
+    const { room } = this;
+    ROOM.uRoom.value[room].set(at.x, at.y, at.z, 1);
+    ROOM.uRoomTurn.value[room].set(Math.cos(turn), Math.sin(turn));
+    ROOM.uRoomShape.value[room].set(...shape);
+    this.colours = list.map(({ colour, power }) => new THREE.Color(colour).multiplyScalar(power));
     for (let i = 0; i < LAMPS; i++) {
-      const [x, y, z] = lamps[i].at;
-      ROOM.uLampAt.value[i].set(x, y, z, lamps[i].shade ? 1 : 0);
+      this.colour(i).setRGB(0, 0, 0);
+      const lamp = list[i];
+      if (lamp) {
+        ROOM.uLampAt.value[room * LAMPS + i].set(...lamp.at, lamp.shade ? 1 : 0);
+      }
     }
+    this.flicker(0);
+  }
+
+  protected colour(lamp: number) {
+    return ROOM.uLampCol.value[this.room * LAMPS + lamp];
+  }
+
+  /** Lets the fire burn; everything else shines steadily. */
+  flicker(dt: number) {
+    this.time += dt;
+    const t = this.time;
+    const fire =
+      1 + 0.1 * Math.sin(t * 9.1) + 0.08 * Math.sin(t * 14.7 + 1.3) + 0.06 * Math.sin(t * 23.9 + 4);
+    this.colours.forEach((colour, i) => {
+      this.colour(i)
+        .copy(colour)
+        .multiplyScalar(i === 0 ? fire : 1);
+    });
+    return t;
+  }
+
+  /** Lets go of the light, for when the room is taken away. */
+  dispose() {
+    ROOM.uRoom.value[this.room].w = 0;
+  }
+}
+
+/** The light of the lodge, with a mirror ball that follows the music. */
+export class RoomLight extends Lighting {
+  constructor(at: THREE.Vector3, turn: number) {
+    super(0);
+    const { x, z, eaves, pitch } = ROOM_SHAPE;
+    this.move({ at, turn, shape: [x, z, eaves, pitch], lamps });
     this.update(0, 0);
   }
 
   update(dt: number, beat: number) {
-    this.time += dt;
-    const t = this.time;
-    const flicker =
-      1 + 0.1 * Math.sin(t * 9.1) + 0.08 * Math.sin(t * 14.7 + 1.3) + 0.06 * Math.sin(t * 23.9 + 4);
-    this.colours.forEach((colour, i) => {
-      const strength = i === FIRE ? flicker : i === DISCO ? 0.6 + beat * 1.1 : 1;
-      ROOM.uLampCol.value[i].copy(colour).multiplyScalar(strength);
-    });
-    const disco = ROOM.uLampCol.value[DISCO];
-    const wave = 0.5 + 0.5 * Math.sin(t * 0.9);
+    const wave = 0.5 + 0.5 * Math.sin(this.flicker(dt) * 0.9);
+    const disco = this.colour(DISCO).multiplyScalar(0.6 + beat * 1.1);
     disco.g *= 0.55 + 0.45 * wave;
     disco.b *= 0.5 + 1.3 * (1 - wave);
-  }
-
-  /** Lets go of the light, for when the lodge is taken away. */
-  dispose() {
-    ROOM.uRoom.value.w = 0;
   }
 }

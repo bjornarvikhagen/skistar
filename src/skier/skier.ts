@@ -51,6 +51,8 @@ const FULL_TURN = Math.PI * 2;
 /** radians per second, for the turn after jumping off the lift */
 const HALF_TURN_SPEED = 4.6;
 const GRAVITY = 9.81;
+/** The edge of a half-pipe, in metres per second: the least speed to fly, the most upwards, and back towards the middle. */
+const LIP = { least: 2.5, most: 4.8, back: 0.9, slope: 0.28 };
 /** a little more than real, so that jumps stay modest */
 const GRAVITY_IN_THE_AIR = 10.4;
 
@@ -358,7 +360,11 @@ export class Skier {
     pos.addScaledVector(this.vel, dt);
     const snow = track.height(pos.x, this.s);
     const gap = pos.y - snow;
-    if (pop) {
+    if (this.overTheLip()) {
+      this.vel.addScaledVector(UP, pop * 0.5);
+      pos.y = Math.max(pos.y, snow) + 0.03;
+      this.takeOff(0.5);
+    } else if (pop) {
       this.vel.addScaledVector(UP, pop);
       pos.y = Math.max(pos.y, snow) + 0.03;
       this.takeOff(clamp(pop / 3, 0.2, 1));
@@ -369,6 +375,23 @@ export class Skier {
       pos.y = snow;
       this.keepBesideRails();
     }
+  }
+
+  /**
+   * The walls of a half-pipe end straight up, which the snow here is too coarse to show. So at the edge, speed towards
+   * the side becomes speed upwards, and a little back in. Which way the skis point is up to the player.
+   */
+  private overTheLip() {
+    const { vel, pos, track } = this;
+    const side = track.lip?.(pos.x, this.s) ?? 0;
+    const outwards = vel.x * side;
+    if (outwards < LIP.least) {
+      return false;
+    }
+    const falls = vel.z * LIP.slope; // the pipe itself goes downhill
+    vel.y = falls + Math.min(outwards, LIP.most);
+    vel.x = -side * LIP.back;
+    return true;
   }
 
   // --- on rails ---

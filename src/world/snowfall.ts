@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { U } from '../gfx';
+import { ROOMS } from '../indoors';
 
 const FLAKES = 9000;
 
@@ -18,12 +19,13 @@ export class Snowfall {
         transparent: true,
         depthWrite: false,
         uniforms: { ...U, uHeight: this.size },
-        vertexShader: /* glsl */ `uniform float uTime,uHeight,uSnowing; uniform vec4 uRoom,uRoomShape; uniform vec2 uRoomTurn; varying float vA;
+        vertexShader: /* glsl */ `uniform float uTime,uHeight,uSnowing; uniform vec4 uRoom[${ROOMS}],uRoomShape[${ROOMS}]; uniform vec2 uRoomTurn[${ROOMS}]; varying float vA;
         void main(){ vec3 S=vec3(38.,22.,38.); float k=.7+.6*fract(position.x*91.7);
           vec3 w=position*S+vec3(uTime*1.9,-uTime*(1.5+k*.9),uTime*.8)+sin(uTime*(.6+k)+position.yzx*50.)*vec3(.5,.12,.5);
           vec3 q=mod(w-cameraPosition,S)-S*.5+cameraPosition; vec4 v=viewMatrix*vec4(q,1.); gl_Position=projectionMatrix*v;
-          vec3 r=q-uRoom.xyz; r=vec3(r.x*uRoomTurn.x-r.z*uRoomTurn.y,r.y,r.x*uRoomTurn.y+r.z*uRoomTurn.x); // none in the lodge
-          float roof=uRoomShape.z+(uRoomShape.x-abs(r.x))*uRoomShape.w; bool in_=abs(r.x)<uRoomShape.x+.6&&r.z<uRoomShape.y+.6&&r.z>-uRoomShape.y-2.6&&r.y<roof&&uRoom.w>.5;
+          bool in_=false; // none in the lodge and the cabins
+          for(int i=0;i<${ROOMS};i++){ vec3 r=q-uRoom[i].xyz; vec2 t=uRoomTurn[i]; vec4 S_=uRoomShape[i]; r=vec3(r.x*t.x-r.z*t.y,r.y,r.x*t.y+r.z*t.x);
+            in_=in_||(uRoom[i].w>.5&&abs(r.x)<S_.x+.6&&r.z<S_.y+.6&&r.z>-S_.y-(i==0?2.6:1.2)&&r.y<S_.z+(S_.x-abs(r.x))*S_.w); }
           float away=length(q-cameraPosition); vA=in_?0.:smoothstep(19.,12.,away)*smoothstep(.5,1.6,away)*(.55+.45*k);
           gl_PointSize=vA>0.?clamp(uHeight*.016*k/max(-v.z,.1),1.6,uHeight*.02):0.; }`,
         fragmentShader: /* glsl */ `uniform vec3 uSky,uSunCol; uniform float uNight; varying float vA;

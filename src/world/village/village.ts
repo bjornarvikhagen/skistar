@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { patch } from '../../gfx';
 import type { Lamps } from '../lamps';
 import { snowBank } from '../lodge/building';
@@ -6,80 +7,21 @@ import type { LodgeMaterials } from '../lodge/materials';
 import { about, Parts, rod, timber, turned, wrap } from '../lodge/parts';
 import { LENGTH, PARK } from '../pistes';
 import type { Site } from '../props/site';
-import { addHouse, type House } from './houses';
+import { Cabin, Cabins } from './cabins';
+import { addCabin } from './houses';
+import { type CabinPlan, STEPS } from './plan';
 import { makeFlames, makeSmoke } from './smoke';
 
 const UPHILL = Math.PI;
-const TO_THE_RIGHT = -Math.PI / 2;
-const TO_THE_LEFT = Math.PI / 2;
-/** boards and shutters that go together */
-const RED = ['#b4584a', '#e8dcc6'];
-const HONEY = ['#ffe0b0', '#7d9a86'];
-const BROWN = ['#a5795a', '#c9573c'];
-const PALE = ['#e9e0d0', '#54748c'];
-const GREEN = ['#93a68c', '#e9dcc0'];
-const TAR = ['#6d5848', '#d9a441'];
-
 const WARM = '#ffae5c';
 const PLACES_WITHOUT_TREES = 11;
 
-type Row = [
-  x: number,
-  s: number,
-  turn: number,
-  w: number,
-  d: number,
-  walls: number,
-  colours: string[],
-  more?: Partial<House>,
-];
-/** The houses of the village; `s` is metres past the finish. */
-const HOUSES: Row[] = [
-  // along the square, with their backs to the valley
-  [-84, 140, UPHILL + 0.5, 7.4, 8.4, 4.7, HONEY, { tall: true }],
-  [-67, 145, UPHILL + 0.25, 6.2, 7, 2.7, RED],
-  [-50, 146, UPHILL + 0.1, 8.6, 9.4, 4.8, BROWN, { tall: true }],
-  [-30, 147, UPHILL, 6.8, 11.5, 4.4, PALE, { tower: true }],
-  [-12, 146, UPHILL, 8, 8.4, 4.7, RED, { tall: true, shop: '#c8452f' }],
-  [6, 147, UPHILL - 0.05, 7.2, 8, 2.9, GREEN, { shop: '#3f7f6a' }],
-  [23, 146, UPHILL - 0.1, 8.4, 9, 4.8, HONEY, { tall: true, shop: '#d99a2c' }],
-  [42, 147, UPHILL - 0.1, 6.4, 7.4, 2.8, TAR],
-  [60, 146, UPHILL - 0.15, 8.2, 9, 4.7, BROWN, { tall: true }],
-  [80, 143, UPHILL - 0.3, 6.8, 8, 2.9, RED],
-  // the left side
-  [-90, 118, TO_THE_RIGHT - 0.25, 7.8, 8.4, 4.7, TAR, { tall: true }],
-  [-93, 98, TO_THE_RIGHT - 0.1, 6.2, 7, 2.7, GREEN],
-  [-94, 78, TO_THE_RIGHT, 7.6, 8.4, 4.7, RED, { tall: true }],
-  [-95, 57, TO_THE_RIGHT + 0.1, 6.4, 7.4, 2.8, HONEY],
-  // the right side
-  [108, 128, TO_THE_LEFT + 0.35, 8, 8.8, 4.7, PALE, { tall: true }],
-  [114, 106, TO_THE_LEFT + 0.1, 6.4, 7.4, 2.8, BROWN],
-  [115, 85, TO_THE_LEFT, 7.8, 8.6, 4.8, HONEY, { tall: true }],
-  [114, 62, TO_THE_LEFT - 0.1, 6.2, 7, 2.7, RED],
-  // a second row, higher up the slopes on both sides
-  [-116, 124, TO_THE_RIGHT - 0.2, 8, 8.6, 4.8, HONEY, { tall: true }],
-  [-119, 98, TO_THE_RIGHT, 7.6, 8.4, 4.7, BROWN, { tall: true }],
-  [-118, 70, TO_THE_RIGHT + 0.1, 7.8, 8.4, 4.7, PALE, { tall: true }],
-  [-117, 42, TO_THE_RIGHT + 0.2, 6.4, 7.2, 2.8, TAR],
-  [138, 118, TO_THE_LEFT + 0.2, 7.8, 8.6, 4.8, RED, { tall: true }],
-  [140, 92, TO_THE_LEFT, 8, 8.6, 4.7, TAR, { tall: true }],
-  [139, 66, TO_THE_LEFT - 0.1, 6.4, 7.4, 2.8, GREEN],
-  [136, 40, TO_THE_LEFT - 0.2, 7.6, 8.2, 4.7, BROWN, { tall: true }],
-];
-/** Huts beside the runs with a fire in front: which run, metres down, and which side. */
-export const HUTS: [piste: number, s: number, side: -1 | 1][] = [
-  [0, 690, -1],
-  [1, 1385, 1],
-  [2, 980, 1],
-];
 /** The big spruce with lights, and the stalls of the market around it. */
 export const TREE = { x: -46, s: LENGTH + 104, height: 14.5 };
 const STALLS: [x: number, s: number, colour: string][] = [
-  [-60, 112, '#c8452f'],
-  [-55, 119, '#3f7f6a'],
+  [-58, 114, '#c8452f'],
   [-46, 121, '#d99a2c'],
-  [-37, 119, '#54748c'],
-  [-32, 112, '#c8452f'],
+  [-34, 114, '#3f7f6a'],
 ];
 
 /** A place that has to stay open, such as the ground around a house. */
@@ -94,31 +36,39 @@ export class Village {
   readonly clearings: Clearing[] = [];
   /** where the fires of the huts burn */
   readonly fires: THREE.Vector3[] = [];
+  readonly cabins = new Cabins();
   private parts = new Parts();
   private smoke: THREE.Vector3[] = [];
 
   constructor(
     private site: Site,
-    materials: LodgeMaterials,
+    private materials: LodgeMaterials,
+    private things: GLTF,
     private lamps: Lamps,
   ) {
-    for (const [x, s, turn, width, depth, walls, [paint, shutters], more] of HOUSES) {
-      this.build({ x, s: LENGTH + s, turn, width, depth, walls, paint, shutters, ...more });
+    const { cabins } = site.mountain;
+    for (const plan of cabins.filter(({ kind }) => kind !== 'hut')) {
+      this.build(plan);
     }
     this.addSquare();
     this.addLanterns();
-    this.finish(materials);
-    for (const [piste, s, side] of HUTS) {
-      this.addHut(piste, s, side);
-      this.finish(materials);
+    this.finish();
+    for (const plan of cabins.filter(({ kind }) => kind === 'hut')) {
+      this.build(plan);
+      // a fire in front
+      const [ahead, right] = [plan.outer.z + 5, 2.6];
+      const { x, z } = plan.out({ x: plan.door + right, y: 0, z: -ahead });
+      this.addFire(x, -z);
+      this.clearings.push({ x, s: -z, radius: 8 });
+      this.finish();
     }
     this.addFloodlights();
-    site.group.add(makeSmoke(this.smoke), makeFlames(this.fires));
+    site.group.add(makeSmoke(this.smoke), makeFlames(this.fires), this.cabins.group);
   }
 
   /** One mesh for every material, for all that was added since the last time. */
-  private finish(materials: LodgeMaterials) {
-    const group = this.parts.build(materials, ['glow', 'rooms', 'ice']);
+  private finish() {
+    const group = this.parts.build(this.materials, ['glow', 'rooms', 'ice']);
     this.site.group.add(group);
     this.parts = new Parts();
   }
@@ -128,39 +78,19 @@ export class Village {
     this.parts.origin.makeRotationY(turn).setPosition(x, this.site.mountain.ground(x, s) + above, -s);
   }
 
-  private build(house: House) {
+  private build(plan: CabinPlan) {
     const { site, lamps } = this;
-    const { x, s, turn, width, depth, tall } = house;
-    this.moveTo(x, s, turn, 0.42);
-    const chimney = addHouse(this.parts, house);
-    if (chimney) {
-      this.smoke.push(chimney);
-    }
-    site.shade(x, s, tall ? 7 : 5, width * 0.5);
+    const { x, s, turn, y, ground, outer } = plan;
+    this.moveTo(x, s, turn, y - ground);
+    const room = new Parts();
+    room.origin.copy(this.parts.origin);
+    this.smoke.push(addCabin(this.parts, room, plan));
+    this.cabins.add(new Cabin(plan, room, this.materials, this.things));
+    site.shade(x, s, 5, plan.width * 0.5);
     this.clearings.push({ x, s, radius: PLACES_WITHOUT_TREES });
-    // a wall of posts that nobody gets through
-    const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
-    const post = 1.35;
-    const [nx, nz] = [Math.ceil(width / 1.9), Math.ceil(depth / 1.9)];
-    for (let i = 0; i <= nx; i++) {
-      for (let j = 0; j <= nz; j++) {
-        if (i % nx && j % nz) {
-          continue;
-        }
-        const dx = (i / nx - 0.5) * (width - post * 1.5);
-        const dz = (j / nz - 0.5) * (depth - post * 1.5);
-        site.obstacles.push({
-          x: x + dx * cos + dz * sin,
-          z: -s - dx * sin + dz * cos,
-          r: post,
-          top: Infinity,
-          hitBy: 'Knocked on the door',
-        });
-      }
-    }
     // light falls out of the windows and the lantern onto the snow
-    const ahead = depth / 2 + 2.6;
-    lamps.add(x - sin * ahead, s + cos * ahead, 8, WARM, house.shop ? 3.2 : 1.9);
+    const step = plan.out({ x: plan.door, y: 0, z: -outer.z - STEPS.landing - 1.6 });
+    lamps.add(step.x, -step.z, 8, WARM, plan.awning ? 3.2 : 1.9);
     lamps.add(x, s, 9, WARM, 0.7);
   }
 
@@ -321,13 +251,17 @@ export class Village {
   private addLanterns() {
     const { parts, site, lamps } = this;
     const spots: [number, number][] = [];
-    for (let x = -76; x <= 88; x += 13.5) {
+    for (let x = -64; x <= 44; x += 18) {
       spots.push([x, LENGTH + 131]);
     }
-    for (let s = 44; s <= 118; s += 14.5) {
-      spots.push([-81, LENGTH + s], [101, LENGTH + s]);
-    }
-    spots.push([-12, LENGTH + 88], [12, LENGTH + 100], [46, LENGTH + 98], [46, LENGTH + 72]);
+    spots.push(
+      [-81, LENGTH + 90],
+      [-79, LENGTH + 108],
+      [-12, LENGTH + 88],
+      [12, LENGTH + 100],
+      [46, LENGTH + 98],
+      [46, LENGTH + 72],
+    );
     for (const [x, s] of spots) {
       this.moveTo(x, s, 0);
       parts.add('paint', new THREE.CylinderGeometry(0.045, 0.07, 3.1, 10), {
@@ -389,20 +323,6 @@ export class Village {
       site.group.add(mesh);
     }
     poles.castShadow = true;
-  }
-
-  // --- on the mountain ---
-
-  /** A small cabin beside a run, with a fire in front. */
-  private addHut(index: number, s: number, side: -1 | 1) {
-    const { site } = this;
-    const piste = site.mountain.pistes[index];
-    const x = piste.centre(s) + side * (piste.half(s) + 11);
-    const [paint, shutters] = [TAR, RED, HONEY][index];
-    const turn = side > 0 ? TO_THE_LEFT : TO_THE_RIGHT;
-    this.build({ x, s, turn, width: 5.6, depth: 6, walls: 2.6, paint, shutters });
-    this.addFire(x - side * 6.4, s + 3.5);
-    this.clearings.push({ x: x - side * 6, s, radius: 8 });
   }
 }
 

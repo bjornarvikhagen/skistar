@@ -80,7 +80,7 @@ class Local implements Bumpable {
     this.skier = new Skier(person.model, world.mountain);
     this.skier.coasting = true;
     this.skier.solids = (x, z, visit) => world.obstacles(x, z, visit);
-    this.skier.walls = (p, radius) => world.lodge.keepOut(p, radius);
+    this.skier.walls = (p, radius) => world.keepOut(p, radius);
   }
 
   get at() {
