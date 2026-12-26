@@ -34,7 +34,7 @@ screens and runs every frame.
 | Folder | What is in it |
 | --- | --- |
 | `src/game` | the game itself, scoring (`run.ts`), cameras, controls, drawing (`view.ts`, `post.ts`) |
-| `src/skier` | ski physics (`skier.ts`), falls (`fall.ts`, `ragdoll.ts`), skeleton and poses (`model.ts`, `rig.ts`), gear |
+| `src/skier` | ski physics (`skier.ts`), falls (`fall.ts`, `ragdoll.ts`), skeleton and poses (`model.ts`, `rig.ts`), skin, hair and cloth (`materials.ts`), gear |
 | `src/world` | track shape, snow, sky, mountains, spray and trails, with `forest/` and `props/` |
 | `src/audio` | music, beat finding, sound effects |
 | `src/ui` | `html.ts` has the pages, `ui.ts` makes them work, `style.css` |

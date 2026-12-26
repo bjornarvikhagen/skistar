@@ -1,16 +1,20 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
-import { patch } from '../gfx';
+import { U } from '../gfx';
 import { clamp, damp, lerp } from '../math';
+import { Closeness } from './closeness';
 import { HIDDEN_PACK, type Loadout, pick } from './gear';
 import {
+  browMaterial,
   eyeMaterial,
-  hairMaterial,
+  type KitOptions,
   kitMaterial,
   knitMaterial,
+  locksMaterial,
   outfitMaterial,
   paint,
   skinMaterial,
+  strapMaterial,
 } from './materials';
 import { type Pose, restPose } from './pose';
 import type { Ragdoll } from './ragdoll';
@@ -39,28 +43,30 @@ export class SkierModel {
   readonly pose = restPose();
   /** goggles pushed up on the helmet, so you can see the face */
   gogglesUp = false;
+  /** takes effect with the next `wear` */
+  hairColour = '#4a3020';
   /** where the skis are, relative to the root */
   readonly feet = [vec(-0.14, 0, 0), vec(0.14, 0, 0)];
   readonly skis: THREE.Group[];
 
-  private outfit = outfitMaterial();
-  private helmet = kitMaterial({
+  private closeness = new Closeness();
+  private outfit = outfitMaterial(this.closeness);
+  private helmet = this.kit({
     name: 'helmet',
     recolour: 'bright',
     brightness: 0.86,
-    roughness: 0.62,
-    extra: { normalScale: new THREE.Vector2(0.15, 0.15), envMapIntensity: 0.6 },
   });
-  private goggles = kitMaterial({ name: 'goggles', recolour: 'goggles', roughness: 0.42 });
-  private boots = kitMaterial({ name: 'boot', recolour: 'orange', roughness: 0.42 });
-  private gloves = kitMaterial({ name: 'glove', recolour: 'all', roughness: 0.78 });
-  private pack = kitMaterial({ name: 'pack', recolour: 'all', brightness: 0.13, roughness: 0.8 });
-  private beanie = knitMaterial(true);
-  private neckWarmer = knitMaterial(false);
-  private skin = skinMaterial();
-  private eyes = eyeMaterial();
-  private hair = hairMaterial();
-  private strap = patch(new THREE.MeshStandardMaterial({ roughness: 0.85 }));
+  private goggles = this.kit({ name: 'goggles', recolour: 'goggles' });
+  private boots = this.kit({ name: 'boot', recolour: 'orange' });
+  private gloves = this.kit({ name: 'glove', recolour: 'all' });
+  private pack = this.kit({ name: 'pack', recolour: 'all', brightness: 0.13 });
+  private beanie = knitMaterial(true, this.closeness);
+  private neckWarmer = knitMaterial(false, this.closeness);
+  private skin = skinMaterial(this.closeness);
+  private eyes = eyeMaterial(this.closeness);
+  private brows = browMaterial();
+  private locks = locksMaterial(this.closeness);
+  private strap = strapMaterial(this.closeness);
   /** everyone moves to their own time */
   private time = Math.random() * 10;
   private topSheet = skiMaterial();
@@ -88,6 +94,10 @@ export class SkierModel {
     this.rig.bone('handR').add(poles.R);
   }
 
+  private kit(options: KitOptions) {
+    return kitMaterial(options, this.closeness);
+  }
+
   private add<T extends THREE.Mesh>(name: string, mesh: T, parent: THREE.Object3D) {
     mesh.castShadow = mesh.receiveShadow = this.shadows;
     mesh.frustumCulled = false;
@@ -104,7 +114,7 @@ export class SkierModel {
       this.add(name, mesh, this.root);
     };
     bend('body', this.outfit.material);
-    bend('strap', this.strap);
+    bend('strap', this.strap.material);
     bend('pack', this.pack.material);
   }
 
@@ -123,7 +133,9 @@ export class SkierModel {
     hang('buff', 'head', this.neckWarmer.material);
     hang('face', 'head', this.skin);
     hang('eyes', 'head', this.eyes);
-    hang('hair', 'head', this.hair).castShadow = false;
+    hang('neck', 'head', this.skin);
+    hang('hair', 'head', this.brows).castShadow = false;
+    hang('locks', 'head', this.locks.material).castShadow = false; // the shadow map would show whole ribbons
     hang('bootR', 'footR', this.boots.material, shapes.boot);
     hang('bootL', 'footL', this.boots.material, shapes.boot).scale.x = -1;
     hang('gloveR', 'handR', this.gloves.material);
@@ -145,10 +157,11 @@ export class SkierModel {
     paint(this.neckWarmer.uniforms, ['cA'], mask.colours);
     paint(this.gloves.uniforms, ['cA'], pick('gloves', gear.gloves).colours);
     paint(this.pack.uniforms, ['cA'], pack.colours);
-    this.strap.color.set(pack.colours[1] ?? pack.colours[0]);
+    paint(this.strap.uniforms, ['cA'], [pack.colours[1] ?? pack.colours[0]]);
     paint(this.topSheet.uniforms, ['cA', 'cB', 'cC'], skis.colours);
     this.topSheet.uniforms.uPat.value = skis.pattern ?? 0;
     paint(this.boots.uniforms, ['cA'], [skis.boot ?? '#2b2e33']);
+    paint(this.locks.uniforms, ['cHair'], [this.hairColour]);
 
     const hasPack = pack.pattern !== HIDDEN_PACK;
     const hasBeanie = head.pattern === 1;
@@ -188,9 +201,25 @@ export class SkierModel {
     });
   }
 
+  /** Call right before drawing, once the rider is where they will be drawn. */
+  shade() {
+    this.root.updateMatrixWorld();
+    this.closeness.update(this.rig);
+  }
+
+  /** Lets the snow know where this rider is, for the soft shade around the skis. Only one rider can do this. */
+  shadeSnow() {
+    this.rig.bone('pelvis').getWorldPosition(U.uBody.value);
+    this.skis.forEach((ski, i) => {
+      ski.getWorldPosition(U.uSkis.value[i]);
+      U.uSkiAlong.value[i].set(0, 0, 1).transformDirection(ski.matrixWorld);
+    });
+  }
+
   /** Turns the pose into bone rotations. Call once a frame, after changing it. */
   update(dt: number) {
     this.time += dt;
+    this.blowHair(dt);
     this.gogglesLifted = damp(this.gogglesLifted, this.gogglesUp ? 1 : 0, 6, dt);
     for (const name of ['goggles_helmet', 'goggles_beanie']) {
       this.meshes[name].morphTargetInfluences![0] = this.gogglesLifted;
@@ -199,6 +228,18 @@ export class SkierModel {
     this.poseTorso();
     this.poseLegs();
     this.poseArms();
+  }
+
+  /** Hair streams back with speed, lifts in the air and swings out of a turn. */
+  private blowHair(dt: number) {
+    const { pose } = this;
+    const speed = clamp(pose.speed / 24, 0, 1);
+    const wanted = vec(
+      -pose.lean * 0.035 - pose.twist * 0.04,
+      speed * 0.045 + pose.air * 0.03 - pose.land * 0.02,
+      speed * 0.075,
+    );
+    this.locks.uniforms.uSway.value.lerp(wanted, 1 - Math.exp(-7 * dt));
   }
 
   /** Edges tip with the lean, and the inside ski slides ahead. */

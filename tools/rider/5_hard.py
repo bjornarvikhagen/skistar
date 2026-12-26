@@ -18,5 +18,5 @@ for item in a[2:]:
         if im.size[0]: 
             role="x"
             for l in nt.links:
-                if l.from_node.type=="TEX_IMAGE" and l.from_node.image==im: role={"Base Color":"col","Normal":"nrm","Color":"nrm"}.get(l.to_socket.name,"orm")
+                if l.from_node.type=="TEX_IMAGE" and l.from_node.image==im: role="nrm" if l.to_node.type=="NORMAL_MAP" else "col" if l.to_socket.name=="Base Color" else "orm"
             im.filepath_raw=f"{out}/{n}_{role}.png"; im.file_format="PNG"; im.save(); print("  tex",role,im.size[:])

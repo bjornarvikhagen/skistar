@@ -10,6 +10,10 @@ export const U = {
   uFog: { value: new THREE.Color(0.7, 0.8, 1) },
   uFogSun: { value: new THREE.Color(1, 0.9, 0.7) },
   uFogDen: { value: 0.0009 },
+  /** the hips of the skier in front, and the middles and directions of the two skis: they keep skylight off the snow */
+  uBody: { value: new THREE.Vector3(0, -1e4, 0) },
+  uSkis: { value: [new THREE.Vector3(0, -1e4, 0), new THREE.Vector3(0, -1e4, 0)] },
+  uSkiAlong: { value: [new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, 1)] },
 };
 
 const HEAD = /* glsl */ `

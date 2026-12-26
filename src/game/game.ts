@@ -392,6 +392,11 @@ export class Game {
       world.props.update(dt, view.cam.position);
     }
     world.show(view.cam);
+    const visible = this.skiers.filter((skier) => skier.model.root.visible);
+    for (const { model } of visible) {
+      model.shade();
+    }
+    visible[0]?.model.shadeSnow();
     view.aimShadows(ground, world.back.sunDir);
     view.draw(dt, {
       blur: riding ? smooth(17, 40, hero.speed) * 0.095 : 0,

@@ -28,6 +28,15 @@ export function snowMaterial() {
     },
     fragHead: /* glsl */ `
       uniform sampler2D tSnow,tRough,tCliff,tCliffN; varying vec3 vInfo; varying float vAcross; varying vec3 vWN;
+      uniform vec3 uBody, uSkis[2], uSkiAlong[2];
+      // how much light from the sky reaches the snow next to the skier
+      float contact(vec3 p){
+        vec3 d=uBody-p; float l2=dot(d,d); if(l2>16.) return 1.;
+        float open=1.-.55*clamp(d.y/sqrt(l2),0.,1.)*min(1.,.16/l2*2.2);
+        for(int i=0;i<2;i++){ vec3 q=p-uSkis[i]; q-=uSkiAlong[i]*clamp(dot(q,uSkiAlong[i]),-.82,.82); float away=max(length(q.xz)-.04,0.), up=max(-q.y,0.); 
+          float buried=smoothstep(.01,.04,q.y); // the end of a loose ski can be under the snow
+          open*=1.-.62*(1.-buried)*exp(-away*away/(.0035+up*up*.8))*exp(-up*7.); }
+        return open; }
       vec3 gSnowN; float gRock=0.; float gCav=1.; float gDist;`,
     sun: `mix(1., vInfo.y, smoothstep(${(SHADOW_FAR * 0.6).toFixed(1)}, ${SHADOW_FAR.toFixed(1)}, gDist)) * cloudShade(vWPos)`,
     frag: {
@@ -55,6 +64,8 @@ export function snowMaterial() {
           snow=mix(snow,rk,gRock); gSnowN=normalize(mix(gSnowN,normalize(vWN+vec3(rn.x,rn.y,rn.x)*.7),gRock));
         }
         diffuseColor.rgb=snow;`,
+      '#include <aomap_fragment>':
+        '{ float open=contact(vWPos); reflectedLight.indirectDiffuse*=open; reflectedLight.indirectSpecular*=open; }',
       '#include <roughnessmap_fragment>': `float roughnessFactor=mix(.72,.95,gRock);`,
       '#include <normal_fragment_maps>': `normal=normalize((viewMatrix*vec4(gSnowN,0.)).xyz);`,
       '#include <emissivemap_fragment>': /* glsl */ `

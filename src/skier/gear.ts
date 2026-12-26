@@ -81,11 +81,11 @@ export const GEAR = {
     { id: 'gold', name: 'Gold, black frame', colours: ['#ffcf5a', '#d9861f', '#17181b'] },
   ],
   mask: [
-    { id: 'haze', name: 'Haze, pulled down', colours: ['#b9aeb4', '#988c94'] },
+    { id: 'haze', name: 'Haze, pulled down', colours: ['#bdb4ad', '#988f88'] },
     { id: 'ink', name: 'Ink, pulled down', colours: ['#1c1e22', '#3a3d42'] },
     { id: 'clay', name: 'Clay, pulled down', colours: ['#a4583a', '#7d3324'] },
     { id: 'pine', name: 'Pine, pulled down', colours: ['#36493c', '#22302a'] },
-    { id: 'haze-up', name: 'Haze, over the nose', colours: ['#b9aeb4', '#988c94'], pattern: 1 },
+    { id: 'haze-up', name: 'Haze, over the nose', colours: ['#bdb4ad', '#988f88'], pattern: 1 },
     { id: 'ink-up', name: 'Ink, over the nose', colours: ['#1c1e22', '#3a3d42'], pattern: 1 },
   ],
   gloves: [

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { patch, tex } from '../gfx';
+import { type Patch, patch, tex } from '../gfx';
+import { CLOSENESS, type Closeness } from './closeness';
 
 /*
  * What the rider wears. Colours are uniforms, so changing gear only means painting them; see `paint`.
@@ -15,12 +16,35 @@ export function paint(uniforms: Uniforms, names: string[], colours: readonly str
   });
 }
 
+/** `patch` for something on the body: other parts of the body keep light away from it. */
+function onBody<T extends THREE.Material>(material: T, closeness: Closeness, p: Patch = {}): T {
+  const { frag = {}, fragHead = '' } = p;
+  return patch(material, {
+    ...p,
+    uniforms: { ...closeness.uniforms, ...p.uniforms },
+    fragHead: `${CLOSENESS}\n${fragHead}`,
+    frag: {
+      ...frag,
+      '#include <aomap_fragment>': `${frag['#include <aomap_fragment>'] ?? ''}
+        { float open=openness(vWPos,inverseTransformDirection(normal,viewMatrix));
+          reflectedLight.indirectDiffuse*=open; reflectedLight.indirectSpecular*=open*open; reflectedLight.directDiffuse*=.7+.3*open; }`,
+    },
+  });
+}
+
+/**
+ * Remembers the sunlight, with its shadows, for materials that do more with it than three.js does. It is used as `sun` in
+ * a patch, and doesn't change the light.
+ */
+const KEEP_SUN = 'keepSun(directLight.color, directLight.direction)';
+const SUN = /* glsl */ `vec3 gSunCol=vec3(0.), gSunDir=vec3(0.,1.,0.); float keepSun(vec3 c, vec3 d){ gSunCol=c; gSunDir=d; return 1.; }`;
+
 /** Shader function: tilts a normal as if the surface had the height `h`. */
 const BUMP = /* glsl */ `vec3 bump(vec3 n, float h){ vec3 sx=dFdx(-vViewPosition), sy=dFdy(-vViewPosition), r1=cross(sy,n), r2=cross(n,sx); float d=dot(sx,r1);
   vec3 g=sign(d)*(dFdx(h)*r1+dFdy(h)*r2); return normalize(abs(d)*n-g); }`;
 
 /** Shell jacket and trousers. The folds are real geometry; seams, zips, piping and weave are drawn here. */
-export function outfitMaterial() {
+export function outfitMaterial(closeness: Closeness) {
   const uniforms = {
     // jacket, its second colour and its zips; trousers and their piping
     jA: colour(),
@@ -31,27 +55,34 @@ export function outfitMaterial() {
     /** 0 plain, 1 yoke in the second colour, 2 body in the second colour */
     uPat: { value: 0 },
     tFab: { value: tex('fabric_nrm.jpg') },
+    tCrease: { value: tex('rider/creases.webp') },
     /** snow dust on the legs */
     uSnow: { value: 0.35 },
   };
   // vR: distance from the hem (below 0 on the trousers), along the arm, from the piping. vF: shade and light in folds.
-  const varyings = 'varying vec3 vB, vBN; varying vec4 vR; varying vec2 vF;';
-  const material = patch(
+  // vAx, vAy: where the x and y of the modelled pose point now
+  const varyings = 'varying vec3 vB, vBN, vAx, vAy; varying vec4 vR; varying vec2 vF;';
+  const material = onBody(
     new THREE.MeshPhysicalMaterial({
-      roughness: 0.6,
+      roughness: 0.58,
       side: THREE.DoubleSide,
-      sheen: 0.18,
-      sheenRoughness: 0.55,
+      sheen: 0.22,
+      sheenRoughness: 0.5,
     }),
+    closeness,
     {
       uniforms,
-      sun: 'mix(vF.x,1.,.5)',
+      sun: 'mix(vF.x,1.,.35)',
       vertHead: `attribute vec3 color; attribute vec2 uv1; ${varyings}`,
       vert: {
         '#include <begin_vertex>':
-          '#include <begin_vertex>\n vB=position; vBN=normal; vR=vec4(uv,uv1); vF=vec2(color.r,color.g*2.);',
+          '#include <begin_vertex>\n vB=position; vBN=normal; vR=vec4(uv,uv1); vF=vec2(color.r,color.g*2.);\n vAx=normalize(normalMatrix*(skinMatrix*vec4(1.,0.,0.,0.)).xyz); vAy=normalize(normalMatrix*(skinMatrix*vec4(0.,1.,0.,0.)).xyz);',
       },
-      fragHead: `${varyings} uniform vec3 jA,jB,jZ,pA,pB; uniform float uPat,uSnow; uniform sampler2D tFab; float gH, gZip; ${BUMP}
+      fragHead: `${varyings} uniform vec3 jA,jB,jZ,pA,pB; uniform float uPat,uSnow; uniform sampler2D tFab, tCrease; float gH, gZip, gFold; ${BUMP}
+      // a texture of tilts laid on the cloth from the front and from the side, turned to how the cloth hangs now
+      vec3 tilt(sampler2D t, float size, float seed){ vec3 w=abs(vBN); float side=smoothstep(-.12,.12,w.x-w.z);
+        vec3 a=texture2D(t,vB.xy*size+seed).xyz, b=texture2D(t,vB.zy*size+seed+.37).xyz; a.xy=a.xy*2.-1.; b.xy=b.xy*2.-1.; vec3 az=cross(vAx,vAy);
+        gFold=mix(a.z,b.z,side); return mix(vAx*a.x+vAy*a.y, az*b.x+vAy*b.y, side); }
       // a line where d is 0, and the distance to a line from a to b
       float ln(float d,float w){ return 1.-smoothstep(w*.55,w,abs(d)); }
       float seg(vec2 p,vec2 a,vec2 b){ vec2 q=b-a; return length(p-a-q*clamp(dot(p-a,q)/dot(q,q),0.,1.)); }`,
@@ -79,18 +110,22 @@ export function outfitMaterial() {
           }
           c=mix(c,jZ,gZip); gH+=gZip*.0012*sin((x+y+vB.z)*2600.)*.5+gZip*.001;
         } else {
-          float w=1.-smoothstep(.0021,.0032,abs(pipe)); w*=step(y,.9); c=mix(pA*mix(1.,vF.y,.85),pB,w); gH+=w*.0016;
+          float w=1.-smoothstep(.0014,.0022,abs(pipe)); w*=step(y,.9); c=mix(pA*mix(1.,vF.y,.85),pB,w); gH+=w*.0016;
           seam=max(seam,ln(abs(pipe)-.0065,.0011)*.7); if(y<.115) seam=max(seam,ln(y-.1,.0014)); if(abs(y-.36)<.2&&abs(vBN.z)<.4) seam=max(seam,0.);
         }
         gH-=seam*.0011; c*=1.-seam*.38;
-        if(!gl_FrontFacing) c*=.35;
+        if(!gl_FrontFacing) c*=.7; // the lining
         float dust=smoothstep(.55,1.05,vnoise(vB.xy*70.)*.35+vnoise(vB.zy*190.)*.45+vnoise(vB.xy*420.)*.2+.42*smoothstep(.40,.07,y))*uSnow*(.75*smoothstep(.34,.08,y)+.03);
         diffuseColor.rgb=mix(c*(.5+.5*vF.x),vec3(.88,.91,.95),clamp(dust,0.,.85));`,
         '#include <roughnessmap_fragment>':
           'float roughnessFactor=roughness; roughnessFactor=mix(roughnessFactor,.35,gZip); if(vR.x<0.) roughnessFactor+=.12;',
         '#include <normal_fragment_maps>': /* glsl */ `#include <normal_fragment_maps>
-        { vec3 w=abs(vBN); vec2 q=w.x>w.z?vB.zy:vB.xy; vec3 fn=texture2D(tFab,q*(vR.x>0.?14.:8.)).xyz*2.-1.; float fd=1.-smoothstep(2.,8.,length(vViewPosition));
-          normal=normalize(normal+vec3(fn.xy*(vR.x>0.?.13:.32)*fd,0.)); if(fd>.02) normal=mix(normal,bump(normal,gH),fd); }`,
+        { bool jacket=vR.x>0.; float fd=1.-smoothstep(2.,8.,length(vViewPosition)), arm=abs(vR.y);
+          // cloth creases most where it bends: elbows, waist, knees and over the boots
+          float bends=jacket?.55+.45*max(smoothstep(.55,.0,abs(arm-1.)),smoothstep(.16,.0,vR.x)*step(arm,.02)):.45+.55*max(smoothstep(.16,.0,abs(vB.y-.50)),smoothstep(.30,.12,vB.y));
+          float face=gl_FrontFacing?1.:-1.;
+          vec3 fold=tilt(tCrease,jacket?2.6:1.9,0.)*(jacket?.62:.55)*bends+tilt(tCrease,jacket?6.3:4.7,.21)*.22*bends;
+          normal=normalize(normal+fold*face+tilt(tFab,jacket?14.:8.,0.)*(jacket?.13:.30)*fd*face); if(fd>.02) normal=mix(normal,bump(normal,gH),fd); }`,
         '#include <aomap_fragment>':
           'reflectedLight.indirectDiffuse*=vF.x; reflectedLight.indirectSpecular*=vF.x*vF.x;',
       },
@@ -99,22 +134,27 @@ export function outfitMaterial() {
   return { material, uniforms };
 }
 
-interface KitOptions {
-  /** textures to use, `rider/<name>_col.webp` and `_nrm.webp` */
+export interface KitOptions {
+  /** textures to use, `rider/<name>_col.webp` (colour), `_nrm` (tilt) and `_orm` (green roughness, blue metal) */
   name: string;
   /** which part of the photo texture takes the chosen colour */
   recolour: 'all' | 'bright' | 'orange' | 'goggles';
   /** how bright the recoloured part is in the photo */
   brightness?: number;
-  roughness: number;
+  /** multiplies the roughness in the texture */
+  roughness?: number;
   extra?: THREE.MeshPhysicalMaterialParameters;
 }
 
 /** Helmet, goggles, boots, gloves and pack. */
-export function kitMaterial({ name, recolour, brightness = 0.5, roughness, extra }: KitOptions) {
+export function kitMaterial(
+  { name, recolour, brightness = 0.5, roughness = 1, extra }: KitOptions,
+  closeness: Closeness,
+) {
   const uniforms = { cA: colour(), cB: colour(), cC: colour(), uBase: { value: brightness } };
   const map = tex(`rider/${name}_col.webp`, { srgb: true });
   const normalMap = tex(`rider/${name}_nrm.webp`);
+  const surface = tex(`rider/${name}_orm.webp`);
   // c is the photo's colour and l its brightness; the goggles have a lens (A at the top, B below) and a frame (C)
   const recolouring = {
     all: 'c=cA*clamp(l/uBase,.25,1.7);',
@@ -122,8 +162,18 @@ export function kitMaterial({ name, recolour, brightness = 0.5, roughness, extra
     orange: 'float o=smoothstep(.10,.28,c.r-c.b); c=mix(c*.8,cA*clamp(l/uBase,.35,1.5),o);',
     goggles: `float o=smoothstep(.10,.26,c.r-c.b)*(1.-vK.y); gLens=o; float up=clamp((vB.y-.09)/.06,0.,1.); vec3 lens=mix(cB,cA,clamp(up+dot(normalize(vViewPosition),normalize(vNormal))*-.35+.2,0.,1.)); c=mix(mix(cC,cC*.10+.015,vK.y),lens,o);`,
   }[recolour];
-  const material = patch(
-    new THREE.MeshPhysicalMaterial({ map, normalMap, roughness, side: THREE.DoubleSide, ...extra }),
+  const material = onBody(
+    new THREE.MeshPhysicalMaterial({
+      map,
+      normalMap,
+      roughnessMap: surface,
+      metalnessMap: surface,
+      roughness,
+      metalness: 1,
+      side: THREE.DoubleSide,
+      ...extra,
+    }),
+    closeness,
     {
       uniforms,
       vertHead: `varying vec3 vB; varying vec3 vK; ${recolour === 'goggles' ? 'attribute vec3 color;' : ''}`,
@@ -133,8 +183,10 @@ export function kitMaterial({ name, recolour, brightness = 0.5, roughness, extra
       fragHead: 'varying vec3 vB; varying vec3 vK; uniform vec3 cA,cB,cC; uniform float uBase; float gLens;',
       frag: {
         '#include <color_fragment>': `{ vec3 c=diffuseColor.rgb; float l=dot(c,vec3(.3,.59,.11)); gLens=0.; ${recolouring} diffuseColor.rgb=c; }`,
-        '#include <roughnessmap_fragment>': 'float roughnessFactor=mix(roughness,.05,gLens);',
-        '#include <metalnessmap_fragment>': 'float metalnessFactor=mix(metalness,.82,gLens);',
+        '#include <roughnessmap_fragment>':
+          '#include <roughnessmap_fragment>\n roughnessFactor=mix(roughnessFactor,.05,gLens);',
+        '#include <metalnessmap_fragment>':
+          '#include <metalnessmap_fragment>\n metalnessFactor=mix(metalnessFactor,.82,gLens);',
         '#include <normal_fragment_maps>':
           '#include <normal_fragment_maps>\n normal=normalize(mix(normal,nonPerturbedNormal,gLens*.85));',
       },
@@ -143,28 +195,121 @@ export function kitMaterial({ name, recolour, brightness = 0.5, roughness, extra
   return { material, uniforms };
 }
 
-/** Photo skin: soft red light bleeding into the shaded side, a little shine on nose and cheekbones. */
-export function skinMaterial() {
-  const map = tex('rider/face_col.webp', { srgb: true });
-  return patch(
+/**
+ * Photo skin. Light goes a little way into skin and comes out redder, so the edge of a shadow glows and nothing gets
+ * quite black. Pores and fine lines break up the shine, which is strongest on forehead, nose and lips.
+ */
+export function skinMaterial(closeness: Closeness) {
+  return onBody(
     new THREE.MeshPhysicalMaterial({
-      map,
-      bumpMap: map,
-      bumpScale: 0.6,
-      roughness: 0.56,
-      specularIntensity: 0.6,
-      sheen: 0.35,
-      sheenRoughness: 0.55,
-      sheenColor: new THREE.Color(0xff9a78),
+      map: tex('rider/face_col.webp', { srgb: true }),
+      roughness: 0.5,
+      specularIntensity: 0.75,
+      sheen: 0.25,
+      sheenRoughness: 0.4,
+      sheenColor: new THREE.Color(0xffc3a8),
     }),
+    closeness,
+    {
+      uniforms: { tPores: { value: tex('rider/pores.webp') } },
+      sun: KEEP_SUN,
+      vertHead: 'varying vec3 vB, vBN;',
+      vert: { '#include <begin_vertex>': '#include <begin_vertex>\n vB=position; vBN=normal;' },
+      fragHead: `varying vec3 vB, vBN; uniform sampler2D tPores; float gPore; ${SUN}`,
+      frag: {
+        '#include <color_fragment>': /* glsl */ `
+        { vec3 w=abs(vBN); gPore=texture2D(tPores,(w.x>w.z?vB.zy:vB.xy)*34.).z;
+          float patchy=vnoise(vB.xy*70.)*.5+vnoise(vB.xy*190.+vB.z*60.)*.5;
+          vec3 c=diffuseColor.rgb; float l=dot(c,vec3(.3,.59,.11));
+          c=mix(vec3(l),c,1.12)*vec3(.86,.80,.77); // a little sun and cold air
+          diffuseColor.rgb=c*(.90+.14*patchy)*mix(vec3(1.),vec3(1.,.92,.90),patchy*.5)*(.88+.12*gPore); }`,
+        '#include <roughnessmap_fragment>': /* glsl */ `
+        float oily=exp(-pow(abs(vB.x)/.026,2.))*step(vB.z,-.05); // down the middle of the face
+        float roughnessFactor=clamp(roughness-.10*oily+(.5-gPore)*.18,.3,.8);`,
+        '#include <normal_fragment_maps>': /* glsl */ `
+        vec3 smoothNormal=normal;
+        { vec3 w=abs(vBN); vec2 p=texture2D(tPores,(w.x>w.z?vB.zy:vB.xy)*34.).xy*2.-1.; float fd=1.-smoothstep(1.,3.5,length(vViewPosition)); normal=normalize(normal+vec3(p*.42*fd,0.)); }`,
+        '#include <aomap_fragment>': /* glsl */ `
+        { float f=dot(smoothNormal,gSunDir); vec3 reach=vec3(.42,.16,.09);
+          vec3 soaked=clamp((f+reach)/(1.+reach),0.,1.); soaked*=soaked;
+          reflectedLight.directDiffuse+=gSunCol*diffuseColor.rgb*RECIPROCAL_PI*max(soaked-max(f,0.),0.)*vec3(1.,.72,.6); }`,
+      },
+    },
   );
 }
 
-/** Knit and jersey for the hat and neck warmer. */
-export function knitMaterial(ribbed: boolean) {
+/** Head hair: ribbons with painted strands that shine along their length and sway with the movement. */
+export function locksMaterial(closeness: Closeness) {
+  const uniforms = {
+    cHair: colour(),
+    tLocks: { value: tex('rider/locks.webp', { repeat: false }) },
+    /** how far the tips are blown, in the space of the head */
+    uSway: { value: new THREE.Vector3() },
+  };
+  // vL: how far along the strand, how deep in the hair, and a number for each ribbon. vT: the way the strand runs.
+  const varyings = 'varying vec3 vL, vT; varying vec2 vLockUv;';
+  const material = onBody(
+    new THREE.MeshStandardMaterial({ roughness: 0.62, side: THREE.DoubleSide, alphaToCoverage: true }),
+    closeness,
+    {
+      uniforms,
+      sun: KEEP_SUN,
+      vertHead: `attribute vec3 color; attribute vec4 tangent; uniform vec3 uSway; ${varyings}`,
+      vert: {
+        '#include <begin_vertex>': /* glsl */ `#include <begin_vertex>
+        { vL=color; vLockUv=uv; vT=normalize(normalMatrix*tangent.xyz); float t=color.r*color.r, blown=length(uSway);
+          vec3 flutter=vec3(sin(uTime*9.+color.b*40.+color.r*4.),sin(uTime*11.+color.b*70.+color.r*5.),sin(uTime*7.+color.b*23.))*(.002+blown*.13);
+          transformed+=(uSway*(.6+.8*color.b)+flutter)*t; }`,
+      },
+      fragHead: `${varyings} uniform vec3 cHair; uniform sampler2D tLocks; ${SUN}`,
+      frag: {
+        '#include <map_fragment>': /* glsl */ `
+        vec4 lock=texture2D(tLocks,vLockUv); float cover=lock.a;
+        diffuseColor.a=clamp((cover-.36)/max(fwidth(cover),.001)+.5,0.,1.); if(diffuseColor.a<.02) discard;
+        // darker at the root and deep inside, bleached by the sun at the tips
+        diffuseColor.rgb=cHair*(.45+.75*lock.r)*mix(.55,1.35,smoothstep(0.,.9,vL.r))*(.45+.65*vL.g)*(.85+.3*vL.b);`,
+        '#include <aomap_fragment>': /* glsl */ `
+        { vec3 T=normalize(vT+normal*(lock.r-.6)*.35), V=normalize(vViewPosition), H=normalize(V+gSunDir);
+          float th=dot(T,H), s1=pow(sqrt(max(1.-th*th,0.)),90.), th2=dot(normalize(T+normal*.14),H), s2=pow(sqrt(max(1.-th2*th2,0.)),22.);
+          float lit=smoothstep(-.3,.6,dot(normal,gSunDir)); float through=pow(max(dot(-V,gSunDir),0.),5.);
+          reflectedLight.directSpecular=gSunCol*lit*(vec3(.030)*s1+diffuseColor.rgb*.34*s2)*(.4+.6*vL.g);
+          reflectedLight.directDiffuse+=gSunCol*diffuseColor.rgb*RECIPROCAL_PI*(max(lit*.45-max(dot(normal,gSunDir),0.)*.4,0.)+through*.9); }`,
+      },
+    },
+  );
+  return { material, uniforms };
+}
+
+/** Pack straps: padded mesh with webbing down the middle, stitched along both sides. */
+export function strapMaterial(closeness: Closeness) {
   const uniforms = { cA: colour(), tFab: { value: tex('fabric_nrm.jpg') } };
-  const material = patch(
+  const material = onBody(new THREE.MeshStandardMaterial({ roughness: 0.82 }), closeness, {
+    uniforms,
+    vertHead: 'varying vec3 vB, vBN;',
+    vert: { '#include <begin_vertex>': '#include <begin_vertex>\n vB=position; vBN=normal;' },
+    fragHead: `varying vec3 vB, vBN; uniform vec3 cA; uniform sampler2D tFab; float gH; ${BUMP}`,
+    frag: {
+      '#include <color_fragment>': /* glsl */ `
+      { float middle=mix(.111,.103,smoothstep(1.04,1.26,vB.y)); float d=abs(abs(vB.x)-middle); // from the middle of the strap
+        float webbing=1.-smoothstep(.0085,.0095,d), weave=.5+.5*sin(vB.y*2600.)*sin(vB.x*2100.);
+        vec2 cell=vec2(vB.x,vB.y)*330.; cell.x+=step(1.,mod(cell.y,2.))*.5; float hole=1.-smoothstep(.22,.34,length(fract(cell)-.5));
+        float stitches=(1.-smoothstep(.0006,.0011,abs(d-.0185)))*step(.4,fract(vB.y*190.));
+        float fade=1.-smoothstep(.4,1.2,fwidth(cell.y));
+        gH=.0016*webbing+.0003*weave*webbing-.0008*hole*(1.-webbing)*fade;
+        diffuseColor.rgb=cA*mix(1.-.55*hole*fade,1.45+.5*weave*fade,webbing)+stitches*.10; }`,
+      '#include <normal_fragment_maps>':
+        '#include <normal_fragment_maps>\n if(length(vViewPosition)<6.) normal=bump(normal,gH);',
+    },
+  });
+  return { material, uniforms };
+}
+
+/** Knit and jersey for the hat and neck warmer. */
+export function knitMaterial(ribbed: boolean, closeness: Closeness) {
+  const uniforms = { cA: colour(), tFab: { value: tex('fabric_nrm.jpg') } };
+  const material = onBody(
     new THREE.MeshPhysicalMaterial({ roughness: 0.92, sheen: 0.5, sheenRoughness: 0.6 }),
+    closeness,
     {
       uniforms,
       vertHead: 'varying vec3 vB, vBN; attribute vec3 color; varying float vE;',
@@ -172,8 +317,11 @@ export function knitMaterial(ribbed: boolean) {
       fragHead: `varying vec3 vB, vBN; varying float vE; uniform vec3 cA; uniform sampler2D tFab; float gH; ${BUMP}`,
       frag: {
         '#include <color_fragment>': ribbed
-          ? `float a=atan(vB.x,-vB.z-.02); float r=abs(sin(a*46.)); float cuff=1.-smoothstep(.052,.055,vE); gH=.0016*r+.0026*cuff+.0005*sin(vB.y*1500.); diffuseColor.rgb=cA*(.62+.38*r)*(1.-.35*smoothstep(.004,.0,abs(vE-.055)));`
-          : 'gH=0.; diffuseColor.rgb=cA;',
+          ? `float a=atan(vB.x,-vB.z-.02); gH=0.; float r=abs(sin(a*46.)); float cuff=1.-smoothstep(.052,.055,vE); gH=.0016*r+.0026*cuff+.0005*sin(vB.y*1500.); diffuseColor.rgb=cA*(.62+.38*r)*(1.-.35*smoothstep(.004,.0,abs(vE-.055)));`
+          : /* glsl */ `{ // fine rib knit, stretched a little by every fold
+            float a=atan(vB.x,-vB.z+.01), y=vB.y*420.; float rib=.5+.5*sin(a*150.+sin(vB.y*60.)*.6), stitch=.5+.5*sin(y*6.2831*.5+sin(a*150.)*1.2);
+            gH=.0007*rib+.00025*stitch; float fade=1.-smoothstep(.5,1.6,fwidth(a*150.));
+            diffuseColor.rgb=cA*mix(.86,.62+.30*rib+.12*stitch,fade)*(.92+.16*vnoise(vB.xy*160.)); }`,
         '#include <normal_fragment_maps>':
           '#include <normal_fragment_maps>\n { vec3 w=abs(vBN); vec3 fn=texture2D(tFab,(w.x>w.z?vB.zy:vB.xy)*16.).xyz*2.-1.; float fd=1.-smoothstep(1.5,5.,length(vViewPosition)); normal=normalize(normal+vec3(fn.xy*.22*fd,0.)); if(fd>.02) normal=mix(normal,bump(normal,gH),fd); }',
       },
@@ -182,19 +330,20 @@ export function knitMaterial(ribbed: boolean) {
   return { material, uniforms };
 }
 
-export function eyeMaterial() {
-  return patch(
+export function eyeMaterial(closeness: Closeness) {
+  return onBody(
     new THREE.MeshPhysicalMaterial({
       map: tex('rider/eye_col.webp', { srgb: true }),
       roughness: 0.12,
       clearcoat: 1,
       clearcoatRoughness: 0.03,
     }),
+    closeness,
   );
 }
 
 /** Lashes and brows. */
-export function hairMaterial() {
+export function browMaterial() {
   return patch(
     new THREE.MeshStandardMaterial({
       map: tex('rider/hair.webp', { srgb: true }),

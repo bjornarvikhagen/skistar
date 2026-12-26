@@ -114,8 +114,8 @@ open(OUT+"/public/assets/rider.glb","wb").write(struct.pack("<III",0x46546C67,2,
 par=dict(pelvis=None,spine="pelvis",chest="spine",head="chest")
 for S in "RL": par.update({"arm"+S:"chest","fore"+S:"arm"+S,"hand"+S:"fore"+S,"thigh"+S:"pelvis","shin"+S:"thigh"+S,"foot"+S:"shin"+S,"armH"+S:"chest","foreH"+S:"arm"+S,"thighH"+S:"pelvis","shinH"+S:"thigh"+S})
 json.dump(dict(bones=[dict(name=x,parent=par[x],at=np.round(B[x.replace("H","")],4).tolist()) for x in names],grip=G),open(OUT+"/src/skier/rig.json","w"),indent=1)
-for a,b,sz in(("leather-work-gloves","glove",1024),("ski-boots","boot",1024),("black-ski-goggles","goggles",1024),("ski-helmet","helmet",1024),("laptop-backpack","pack",1024)):
-    for r in("col","nrm"): Image.open(f"hard/{a}_{r}.png").convert("RGB").resize((sz,sz),3).save(f"{OUT}/public/assets/rider/{b}_{r}.webp",quality=88)
+for a,b,sz in(("leather-work-gloves","glove",1024),("ski-boots","boot",1024),("black-ski-goggles","goggles",1024),("ski-helmet","helmet",1024),("laptop-backpack","pack",2048)):
+    for r in("col","nrm","orm"): Image.open(f"hard/{a}_{r}.png").convert("RGB").resize((sz,sz),3).save(f"{OUT}/public/assets/rider/{b}_{r}.webp",quality=88)
 # skin: photo texture cropped to the head, with stubble, pores and cold cheeks painted where they belong on the face
 MH=os.environ["MH"]; im=Image.open(MH+"/skin/young_lightskinned_male_diffuse2.png").convert("RGB"); W=im.size[0]; TW,TH=1200,2256; im=im.crop([int(x*W) for x in(U0[0],1-U1[1],U1[0],1-U0[1])]).resize((TW,TH),3); a=np.asarray(im).astype(float)/255
 from scipy.interpolate import LinearNDInterpolator

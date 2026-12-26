@@ -243,7 +243,9 @@ try {
       );
       continue;
     }
-    const wrong = before.log.findIndex((entry, i) => JSON.stringify(entry) !== JSON.stringify(now.log[i]));
+    const wrong = before.log.flatMap((entry, i) =>
+      JSON.stringify(entry) === JSON.stringify(now.log[i]) ? [] : [i],
+    );
     for (const name of changed) {
       for (const [when, pictures] of [
         ['before', before.pictures],
@@ -253,7 +255,7 @@ try {
         await writeFile(join(OUT, `${track}-${name}-${when}.png`), png);
       }
     }
-    if (wrong < 0 && before.log.length === now.log.length && !changed.length) {
+    if (!wrong.length && before.log.length === now.log.length && !changed.length) {
       console.log(
         `track ${track}: same (${now.log.length} records, ${Object.keys(now.pictures).length} pictures)`,
       );
@@ -261,11 +263,18 @@ try {
     }
     failed = true;
     console.log(
-      `track ${track}: DIFFERENT. First changed record: ${wrong < 0 ? 'none' : before.log[wrong][0]}. Changed pictures: ${changed.join(', ') || 'none'}`,
+      `track ${track}: DIFFERENT. Changed records: ${wrong.length} of ${before.log.length}${wrong.length ? ` (${wrong.slice(0, 8).map((i) => before.log[i][0])})` : ''}. Changed pictures: ${changed.join(', ') || 'none'}`,
     );
-    if (wrong >= 0) {
-      console.log('  before', JSON.stringify(before.log[wrong][1]).slice(0, 300));
-      console.log('  now   ', JSON.stringify(now.log[wrong]?.[1])?.slice(0, 300));
+    for (const i of wrong.slice(0, 4)) {
+      const [a, b] = [before.log[i], now.log[i] ?? []].map((entry) => JSON.stringify(entry[1]) ?? '');
+      let from = 0;
+      while (a[from] === b[from] && from < a.length) {
+        from++;
+      }
+      from = Math.max(0, from - 60);
+      console.log(
+        `  ${before.log[i][0]}\n    before ${a.slice(from, from + 200)}\n    now    ${b.slice(from, from + 200)}`,
+      );
     }
   }
 } finally {

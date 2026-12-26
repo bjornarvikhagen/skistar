@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { patch } from '../gfx';
 import { clamp } from '../math';
 import { GRIP, type Side } from './rig';
@@ -96,24 +98,111 @@ export function skiMaterial() {
   return { material, uniforms };
 }
 
+/** A shape seen from the side, as points of (metres towards the tail, metres up), made `width` wide with soft edges. */
+function profile(points: [number, number][], width: number, soft = 0.003) {
+  const shape = new THREE.Shape(points.map(([z, y]) => new THREE.Vector2(z, y)));
+  const solid = new THREE.ExtrudeGeometry(shape, {
+    depth: width - soft * 2,
+    bevelSize: soft,
+    bevelThickness: soft,
+    bevelSegments: 3,
+    curveSegments: 6,
+  });
+  return solid.translate(0, 0, soft - width / 2).rotateY(-Math.PI / 2);
+}
+const rod = (radius: number, from: THREE.Vector3, to: THREE.Vector3) => {
+  const along = to.clone().sub(from);
+  const turn = new THREE.Quaternion().setFromUnitVectors(
+    new THREE.Vector3(0, 1, 0),
+    along.clone().normalize(),
+  );
+  return new THREE.CylinderGeometry(radius, radius, along.length(), 8)
+    .applyQuaternion(turn)
+    .translate(...from.clone().lerp(to, 0.5).toArray());
+};
+
+/** A binding in its three materials: dark housings, the coloured parts, and bare metal. */
+function bindingShapes() {
+  const at = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  const box = (w: number, h: number, d: number, x: number, y: number, z: number, turn = 0) =>
+    new RoundedBoxGeometry(w, h, d, 3, Math.min(w, h, d) * 0.3).rotateY(turn).translate(x, y, z);
+  const pair = (make: (side: number) => THREE.BufferGeometry[]) => [-1, 1].flatMap(make);
+  // housings: low at the tip, high where they hold the boot
+  const toe: [number, number][] = [
+    [-0.292, 0.018],
+    [-0.286, 0.034],
+    [-0.25, 0.05],
+    [-0.222, 0.062],
+    [-0.204, 0.06],
+    [-0.2, 0.018],
+  ];
+  const heel: [number, number][] = [
+    [0.088, 0.018],
+    [0.088, 0.044],
+    [0.1, 0.07],
+    [0.122, 0.086],
+    [0.146, 0.08],
+    [0.172, 0.05],
+    [0.196, 0.034],
+    [0.2, 0.018],
+  ];
+  const lever: [number, number][] = [
+    [0.128, 0.086],
+    [0.15, 0.084],
+    [0.192, 0.052],
+    [0.214, 0.056],
+    [0.216, 0.064],
+    [0.19, 0.066],
+    [0.154, 0.1],
+    [0.13, 0.098],
+  ];
+  const dark = [
+    box(0.066, 0.012, 0.18, 0, 0.018, -0.24),
+    box(0.062, 0.012, 0.24, 0, 0.018, 0.13),
+    profile(toe, 0.05, 0.006),
+    profile(heel, 0.052, 0.006),
+    // wings around the toe of the boot, and the pads the sole rests on
+    ...pair((side) => [box(0.014, 0.022, 0.05, side * 0.035, 0.05, -0.19, side * -0.42)]),
+    box(0.056, 0.008, 0.05, 0, 0.027, -0.165),
+    box(0.064, 0.008, 0.06, 0, 0.027, 0.06),
+    // brake pads
+    ...pair((side) => [box(0.014, 0.012, 0.045, side * 0.058, 0.03, 0.205)]),
+  ];
+  const colour = [
+    profile(lever, 0.026, 0.003),
+    box(0.03, 0.006, 0.03, 0, 0.062, -0.236),
+    box(0.036, 0.01, 0.018, 0, 0.066, 0.098),
+  ];
+  const steel = [
+    rod(0.007, at(0, 0.036, -0.31), at(0, 0.036, -0.28)),
+    ...pair((side) => [
+      rod(0.0022, at(side * 0.052, 0.022, 0.03), at(side * 0.057, 0.028, 0.2)),
+      rod(0.0035, at(side * 0.024, 0.02, -0.3), at(side * 0.024, 0.02, -0.33)),
+    ]),
+    rod(0.0022, at(-0.052, 0.022, 0.03), at(0.052, 0.022, 0.03)),
+  ];
+  const plain = (shape: THREE.BufferGeometry) => (shape.index ? shape.toNonIndexed() : shape);
+  return [dark, colour, steel].map((shapes) => mergeGeometries(shapes.map(plain)));
+}
+let binding: THREE.BufferGeometry[] | undefined;
+
 /** Both skis with their bindings. */
 export function makeSkis(topSheet: THREE.Material, shadows: boolean) {
-  const metal = patch(new THREE.MeshStandardMaterial({ color: 0x23272d, roughness: 0.4, metalness: 0.5 }));
-  const part = (size: [number, number, number], y: number, z: number) => {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), metal);
-    mesh.position.set(0, y, z);
-    mesh.castShadow = shadows;
-    return mesh;
-  };
+  binding ??= bindingShapes();
+  const materials = [
+    new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: 0.55 }),
+    new THREE.MeshStandardMaterial({ color: 0xd8d4c8, roughness: 0.38 }),
+    new THREE.MeshStandardMaterial({ color: 0xaab0b6, roughness: 0.28, metalness: 0.95 }),
+  ].map((material) => patch(material));
   return [0, 1].map(() => {
-    const ski = new THREE.Mesh(SKI, topSheet);
-    ski.castShadow = ski.receiveShadow = shadows;
-    return new THREE.Group().add(
-      ski,
-      part([0.062, 0.02, 0.3], 0.026, -0.05), // plate
-      part([0.07, 0.034, 0.07], 0.045, -0.225), // toe piece
-      part([0.062, 0.05, 0.075], 0.052, 0.125), // heel piece
-    );
+    const ski = new THREE.Group().add(new THREE.Mesh(SKI, topSheet));
+    binding!.forEach((shape, i) => {
+      ski.add(new THREE.Mesh(shape, materials[i]));
+    });
+    for (const part of ski.children) {
+      part.castShadow = part.receiveShadow = shadows;
+    }
+    return ski;
   });
 }
 
