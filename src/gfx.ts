@@ -42,7 +42,9 @@ export interface Patch {
 
 function swap(src: string, s: Swap = {}) {
   for (const [k, v] of Object.entries(s)) {
-    if (!src.includes(k)) throw new Error(`shader anchor missing: ${k}`);
+    if (!src.includes(k)) {
+      throw new Error(`shader anchor missing: ${k}`);
+    }
     src = src.replace(k, v);
   }
   return src;
@@ -57,40 +59,59 @@ export function patch<T extends THREE.Material>(mat: T, p: Patch = {}): T {
     Object.assign(sh.uniforms, U, p.uniforms);
     let v = swap(sh.vertexShader, p.vert);
     v = v.replace('#include <common>', `#include <common>\n${HEAD}\n${p.vertHead ?? ''}`);
-    v = v.replace('#include <project_vertex>', `#include <project_vertex>
+    v = v.replace(
+      '#include <project_vertex>',
+      `#include <project_vertex>
       { vec4 wp_=vec4(transformed,1.);
         #ifdef USE_INSTANCING
           wp_=instanceMatrix*wp_;
         #endif
-        vWPos=(modelMatrix*wp_).xyz; }`);
+        vWPos=(modelMatrix*wp_).xyz; }`,
+    );
     let f = sh.fragmentShader;
     if (p.sun) {
-      const lights = THREE.ShaderChunk.lights_fragment_begin
-        .replaceAll('RE_Direct( directLight,', `directLight.color *= (${p.sun}); RE_Direct( directLight,`);
+      const lights = THREE.ShaderChunk.lights_fragment_begin.replaceAll(
+        'RE_Direct( directLight,',
+        `directLight.color *= (${p.sun}); RE_Direct( directLight,`,
+      );
       f = f.replace('#include <lights_fragment_begin>', lights);
     }
     f = swap(f, p.frag);
     f = f.replace('#include <common>', `#include <common>\n${HEAD}\n${p.fragHead ?? ''}`);
-    f = f.replace('#include <opaque_fragment>', '#include <opaque_fragment>\n gl_FragColor.rgb=haze(gl_FragColor.rgb,vWPos);');
+    f = f.replace(
+      '#include <opaque_fragment>',
+      '#include <opaque_fragment>\n gl_FragColor.rgb=haze(gl_FragColor.rgb,vWPos);',
+    );
     sh.vertexShader = v;
     sh.fragmentShader = f;
   };
   return mat;
 }
 
-const loader = new THREE.TextureLoader();
-export function tex(name: string, opt: { srgb?: boolean; repeat?: boolean; aniso?: number; mip?: boolean; flip?: boolean } = {}) {
-  const t = loader.load(`${import.meta.env.BASE_URL}assets/${name}`);
-  t.colorSpace = opt.srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  if (opt.repeat !== false) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = opt.aniso ?? 8;
-  if (opt.flip === false) t.flipY = false;
-  if (opt.mip === false) { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; }
-  return t;
+interface TextureOptions {
+  /** true for colours; leave it out for data such as normals */
+  srgb?: boolean;
+  repeat?: boolean;
+  /** false for textures made for a GLTF model */
+  flip?: boolean;
 }
+const loader = new THREE.TextureLoader();
+const loaded = new Map<string, THREE.Texture>();
 
-export const clamp = THREE.MathUtils.clamp;
-export const lerp = THREE.MathUtils.lerp;
-export const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-/** Frame-rate independent easing towards a target. */
-export const damp = (a: number, b: number, rate: number, dt: number) => lerp(a, b, 1 - Math.exp(-rate * dt));
+/** A texture from `public/assets`. Asking for the same one again returns the same object, so never dispose it. */
+export function tex(name: string, { srgb = false, repeat = true, flip = true }: TextureOptions = {}) {
+  const key = JSON.stringify([name, srgb, repeat, flip]);
+  const known = loaded.get(key);
+  if (known) {
+    return known;
+  }
+  const texture = loader.load(`${import.meta.env.BASE_URL}assets/${name}`);
+  texture.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  if (repeat) {
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  }
+  texture.anisotropy = 8;
+  texture.flipY = flip;
+  loaded.set(key, texture);
+  return texture;
+}

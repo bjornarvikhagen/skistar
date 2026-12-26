@@ -28,10 +28,35 @@ P or Esc pauses, R starts over, M mutes. Gamepads work too.
 
 ## How it fits together
 
-- `src/world`: track shape, snow, forest, props, sky and mountains. Tracks are defined in `src/world/track.ts`.
-- `src/skier`: skeleton and poses, ski physics, falls (`ragdoll.ts`), gear.
-- `src/game`: scoring, camera, post-processing. `src/audio.ts`: music, beat finding, sound effects.
-- `tools`: scripts that built everything in `public/assets` (Python 3 with `tools/requirements.txt`, Blender, ffmpeg).
+`src/main.ts` starts the game. After that, `src/game/game.ts` is the place to begin reading: it holds the state, switches
+screens and runs every frame.
+
+| Folder | What is in it |
+| --- | --- |
+| `src/game` | the game itself, scoring (`run.ts`), cameras, controls, drawing (`view.ts`, `post.ts`) |
+| `src/skier` | ski physics (`skier.ts`), falls (`fall.ts`, `ragdoll.ts`), skeleton and poses (`model.ts`, `rig.ts`), gear |
+| `src/world` | track shape, snow, sky, mountains, spray and trails, with `forest/` and `props/` |
+| `src/audio` | music, beat finding, sound effects |
+| `src/ui` | `html.ts` has the pages, `ui.ts` makes them work, `style.css` |
+| `tools` | scripts that built `public/assets` (Python 3 with `tools/requirements.txt`, Blender, ffmpeg) |
+
+### Adding things
+
+- **A track**: add an entry to `TRACKS` in `src/world/track.ts`. Menu, map and medals follow from it.
+- **Gear**: add an entry to `GEAR` in `src/skier/gear.ts`. New ones go last, because saved gear is stored by position.
+- **Something on the mountain**: write a builder in `src/world/props` that takes the `Site`, and call it in `props.ts`.
+- **A trick**: `src/skier/skier.ts` detects it, `src/game/run.ts` names it and gives points.
+- **A time of day**: `src/world/looks.ts` has the light, `public/assets/skies.json` what was measured from the photo.
+
+### Checking your work
+
+    npm run check         types, lint and formatting (npm run fix repairs most of it)
+    npm test              plays the game in Chrome: menus, keyboard, gamepad, touch, gear, music
+    npm run replay:save   records how the game plays and looks now
+    npm run replay        plays it again and reports any difference
+
+Use the replay when you tidy up: save before, compare after. Pictures that changed end up in `tests/.replay`. The tests
+need Google Chrome; set `CHROME` if it is somewhere unusual.
 
 ## Credits
 

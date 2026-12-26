@@ -7,7 +7,11 @@
     "dev": "vite --open",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --open",
-    "typecheck": "tsc --noEmit"
+    "check": "tsc --noEmit && biome check",
+    "fix": "biome check --write",
+    "test": "node --test --test-force-exit tests/*.test.mjs",
+    "replay": "node tests/replay.mjs",
+    "replay:save": "node tests/replay.mjs --save"
   },
   "dependencies": {
     "@fontsource-variable/anybody": "^6.0.0",
@@ -16,8 +20,10 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
     "@types/node": "^26.6.12",
     "@types/three": "^0.187.0",
+    "puppeteer-core": "^26.3.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.6"
   }

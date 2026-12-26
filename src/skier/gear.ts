@@ -1,11 +1,52 @@
-export interface Option { id: string; name: string; colours: string[]; pattern?: number; boot?: string; stats?: { speed: number; turn: number; pop: number }; note?: string }
+import { recall, recallObject, remember } from '../storage';
+
+export interface Option {
+  id: string;
+  name: string;
+  colours: string[];
+  pattern?: number;
+  boot?: string;
+  stats?: { speed: number; turn: number; pop: number };
+  note?: string;
+}
+
+/** The pattern of the option that means no pack at all. */
+export const HIDDEN_PACK = 9;
 
 export const GEAR = {
   skis: [
-    { id: 'butter', name: 'Butterfly 94', colours: ['#ff6b4a', '#ffd23f', '#fff6e9'], pattern: 0, stats: { speed: 3, turn: 4, pop: 3 }, note: 'Does everything, happily.' },
-    { id: 'postcard', name: 'Postcard 82', colours: ['#1f8fc4', '#fff6e9', '#ff6b4a'], pattern: 1, stats: { speed: 5, turn: 3, pop: 2 }, note: 'Long, damp and very fast.' },
-    { id: 'hopscotch', name: 'Hopscotch 88', colours: ['#ffc21a', '#16324f', '#ff8fa8'], pattern: 2, stats: { speed: 2, turn: 4, pop: 5 }, note: 'Springy park twin. Big air.' },
-    { id: 'ribbon', name: 'Ribbon 76', colours: ['#f7f3ea', '#e8425a', '#2aa889'], pattern: 3, stats: { speed: 3, turn: 5, pop: 2 }, note: 'Whips from edge to edge.' },
+    {
+      id: 'butter',
+      name: 'Butterfly 94',
+      colours: ['#ff6b4a', '#ffd23f', '#fff6e9'],
+      pattern: 0,
+      stats: { speed: 3, turn: 4, pop: 3 },
+      note: 'Does everything, happily.',
+    },
+    {
+      id: 'postcard',
+      name: 'Postcard 82',
+      colours: ['#1f8fc4', '#fff6e9', '#ff6b4a'],
+      pattern: 1,
+      stats: { speed: 5, turn: 3, pop: 2 },
+      note: 'Long, damp and very fast.',
+    },
+    {
+      id: 'hopscotch',
+      name: 'Hopscotch 88',
+      colours: ['#ffc21a', '#16324f', '#ff8fa8'],
+      pattern: 2,
+      stats: { speed: 2, turn: 4, pop: 5 },
+      note: 'Springy park twin. Big air.',
+    },
+    {
+      id: 'ribbon',
+      name: 'Ribbon 76',
+      colours: ['#f7f3ea', '#e8425a', '#2aa889'],
+      pattern: 3,
+      stats: { speed: 3, turn: 5, pop: 2 },
+      note: 'Whips from edge to edge.',
+    },
   ],
   jacket: [
     { id: 'bone', name: 'Bone anorak', colours: ['#b3ab97', '#b3ab97', '#2f2f2e'], pattern: 0 },
@@ -56,22 +97,37 @@ export const GEAR = {
     { id: 'black', name: 'Day pack, black', colours: ['#1d1f23', '#141518'] },
     { id: 'clay', name: 'Day pack, clay', colours: ['#9c4a2a', '#26272a'] },
     { id: 'moss', name: 'Day pack, moss', colours: ['#565d40', '#26272a'] },
-    { id: 'none', name: 'No pack', colours: ['#f4f1ea', '#d9d4c8'], pattern: 9 },
+    { id: 'none', name: 'No pack', colours: ['#f4f1ea', '#d9d4c8'], pattern: HIDDEN_PACK },
   ],
 } satisfies Record<string, Option[]>;
 
 export type Slot = keyof typeof GEAR;
 export type Loadout = Record<Slot, number>;
-export const SLOTS: [Slot, string][] = [['jacket', 'Shell'], ['pants', 'Trousers'], ['head', 'Head'], ['lens', 'Goggles'], ['mask', 'Neck warmer'], ['gloves', 'Gloves'], ['pack', 'Pack'], ['skis', 'Skis']];
+export const SLOTS: [Slot, string][] = [
+  ['jacket', 'Shell'],
+  ['pants', 'Trousers'],
+  ['head', 'Head'],
+  ['lens', 'Goggles'],
+  ['mask', 'Neck warmer'],
+  ['gloves', 'Gloves'],
+  ['pack', 'Pack'],
+  ['skis', 'Skis'],
+];
 export const pick = (slot: Slot, i: number): Option => GEAR[slot][i % GEAR[slot].length];
 
 export function loadGear(): Loadout {
-  const d: Loadout = { skis: 0, jacket: 0, pants: 0, head: 0, lens: 0, mask: 0, gloves: 0, pack: 0 };
-  try {
-    const now = localStorage.getItem('hoh.gear3'), s = JSON.parse(now ?? localStorage.getItem('hoh.gear2') ?? '{}');
-    if (!now) s.mask = 0; // older saves chose a mask back when there was no face under it
-    for (const k of Object.keys(d) as Slot[]) if (Number.isInteger(s[k]) && s[k] >= 0 && s[k] < GEAR[k].length) d[k] = s[k];
-  } catch { /* a broken save just means default gear */ }
-  return d;
+  const gear: Loadout = { skis: 0, jacket: 0, pants: 0, head: 0, lens: 0, mask: 0, gloves: 0, pack: 0 };
+  const isOld = recall('gear3') === null;
+  const saved = recallObject(isOld ? 'gear2' : 'gear3');
+  if (isOld) {
+    saved.mask = 0; // older saves chose a mask back when there was no face under it
+  }
+  for (const slot of Object.keys(gear) as Slot[]) {
+    const choice = saved[slot];
+    if (typeof choice === 'number' && GEAR[slot][choice]) {
+      gear[slot] = choice;
+    }
+  }
+  return gear;
 }
-export const saveGear = (l: Loadout) => localStorage.setItem('hoh.gear3', JSON.stringify(l));
+export const saveGear = (gear: Loadout) => remember('gear3', JSON.stringify(gear));

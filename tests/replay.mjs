@@ -1,0 +1,274 @@
+/**
+ * Checks that a cleanup did not change the game. Plays every track with fixed randomness and records positions,
+ * poses, scores, sounds, interface and pictures.
+ *
+ *   npm run replay:save   record how the game behaves now
+ *   npm run replay        play again and compare
+ */
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { openBrowser, PROJECT } from './browser.mjs';
+
+const OUT = join(PROJECT, 'tests/.replay');
+const fileOf = (track) => join(OUT, `track-${track}.json`);
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+const save = process.argv.includes('--save');
+const root = process.env.GAME_ROOT ?? PROJECT;
+
+/** Runs before the game loads: fixed random numbers, no frames of its own, no music. */
+function freeze() {
+  let seed = 1;
+  window.reseed = (n) => (seed = n);
+  Math.random = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  window.requestAnimationFrame = () => 0;
+  window.AudioContext = undefined;
+  HTMLMediaElement.prototype.play = async () => {};
+}
+
+/** Runs in the page: plays one track, then falls, the results, the menu and the gear room. */
+async function play(trackIndex) {
+  const { game } = window;
+  const log = [];
+  const pictures = {};
+  const near = (n) => Math.round(n * 1e6) / 1e6;
+  const spot = (v) => [near(v.x), near(v.y), near(v.z)];
+  const sounds = [];
+  game.sound.start = () => {};
+  for (const name of ['clap', 'thump', 'whoosh', 'crash']) {
+    game.sound[name] = (n) => sounds.push([name, near(n ?? 0)]);
+  }
+
+  const skier = (k) => ({
+    at: spot(k.pos),
+    vel: spot(k.vel),
+    turn: [k.yaw, k.edge, k.skid, k.spin, k.flip].map(near),
+    down: near(k.crashed),
+    feet: k.model.feet.map(spot),
+    bones: k.model.root.children[0].type === 'Bone' ? bones(k.model.root) : [],
+  });
+  const bones = (rootNode) => {
+    const all = [];
+    rootNode.traverse(
+      (o) => o.isBone && all.push(...spot(o.position), near(o.quaternion.x), near(o.quaternion.w)),
+    );
+    return all;
+  };
+  const note = (what, value) => log.push([what, value]);
+  const render = game.post.composer.render;
+  const draw = (on) => (game.post.composer.render = on ? render : () => {});
+  const picture = (name) => {
+    draw(true);
+    game.tick(1 / 60);
+    pictures[name] = game.renderer.domElement.toDataURL('image/png');
+    draw(false);
+  };
+  const ui = () => document.querySelector('#ui').innerHTML.replace(/\s+/g, ' ').replace(/> </g, '><');
+  const run = (frames, each) => {
+    for (let i = 0; i < frames; i++) {
+      each?.();
+      game.tick(1 / 60);
+    }
+  };
+
+  game.manual = true;
+  // everyone breathes to their own random time, which depends on how much was loaded before them
+  for (const [i, rider] of game.skiers.entries()) {
+    rider.model.time = i * 2.5;
+  }
+  draw(false);
+  reseed(100 + trackIndex);
+  run(240);
+  note('menu camera', spot(game.cam.position));
+  picture('menu');
+  note('menu ui', ui());
+
+  reseed(200 + trackIndex);
+  await game.ride(trackIndex);
+  await new Promise((done) => setTimeout(done, 1500)); // textures of a new track arrive a little later
+  reseed(300 + trackIndex);
+  let frame = 0;
+  while (game.state === 'hud' && frame < 60 * 170) {
+    autopilot.steer();
+    game.tick(1 / 60);
+    if (frame % 15 === 0) {
+      note(`ride ${frame}`, [
+        skier(game.hero),
+        near(game.run.score),
+        near(game.run.flow),
+        game.run.mult,
+        spot(game.cam.position),
+      ]);
+    }
+    if ([200, 700, 1500, 2600].includes(frame)) {
+      picture(`ride-${frame}`);
+    }
+    frame++;
+  }
+  note('finished', [game.state, frame, ui()]);
+  run(60);
+  picture('result');
+
+  const { hero } = game;
+  const falls = ['Caught an edge', 'Hugged a tree', 'Not quite round'];
+  for (let i = 0; i < 6; i++) {
+    reseed(400 + i);
+    await game.ride(trackIndex);
+    game.count = 0.01;
+    run(4);
+    hero.reset(300 + i * 170);
+    hero.vel.set(i - 3, -4, -10 - i * 3);
+    run(20);
+    hero.crash(falls[i % 3], i % 3 === 1 ? { x: hero.pos.x + 0.3, z: hero.pos.z - 1 } : undefined);
+    for (let k = 0; k < 24; k++) {
+      run(15);
+      note(`fall ${i}.${k}`, skier(hero));
+      if (i < 2 && k === 2) {
+        picture(`fall-${i}`);
+      }
+    }
+  }
+
+  reseed(500);
+  game.toMenu();
+  game.go('gear');
+  for (const options of [0, 1, 2, 3, 4, 5]) {
+    for (const slot of document.querySelectorAll('.sw')) {
+      slot.children[options]?.click();
+    }
+    run(40);
+    picture(`gear-${options}`);
+  }
+  note('gear ui', ui());
+  note('saved', Object.entries(localStorage).sort());
+  note('sounds', sounds);
+  return { log, pictures };
+}
+
+/** Pictures of the interface itself, on a wide and a narrow window, with the mountain hidden. */
+async function photographScreens(page) {
+  const pictures = {};
+  await page.addStyleTag({
+    content: '#view{visibility:hidden} *{transition:none!important;animation:none!important}',
+  });
+  await pause(1700); // messages from the last ride remove themselves
+  for (const [size, width, height] of [
+    ['wide', 1100, 700],
+    ['narrow', 400, 800],
+  ]) {
+    await page.setViewport({ width, height });
+    for (const screen of ['menu', 'gear', 'hud', 'pause', 'result']) {
+      await page.evaluate((name) => {
+        game.go(name);
+        document.activeElement?.blur();
+      }, screen);
+      await pause(120);
+      const png = await page.screenshot({ encoding: 'base64' });
+      pictures[`screen-${screen}-${size}`] = `data:image/png;base64,${png}`;
+    }
+  }
+  return pictures;
+}
+
+/** Runs in the page: the largest difference between two pictures, 0 to 255. */
+async function difference(before, after) {
+  const [a, b] = await Promise.all(
+    [before, after].map(async (url) => {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
+      context.drawImage(image, 0, 0);
+      return context.getImageData(0, 0, image.width, image.height).data;
+    }),
+  );
+  return a.length === b.length ? a.reduce((most, v, i) => Math.max(most, Math.abs(v - b[i])), 0) : 255;
+}
+
+/** The mountain has to match exactly. Text edges on the interface pictures can be a shade off between runs. */
+async function changedPictures(page, before, now) {
+  const changed = [];
+  for (const name of Object.keys(before)) {
+    if (before[name] === now[name]) {
+      continue;
+    }
+    const allowed = name.startsWith('screen-') ? 2 : 0;
+    if (!now[name] || (await page.evaluate(difference, before[name], now[name])) > allowed) {
+      changed.push(name);
+    }
+  }
+  return changed;
+}
+
+async function record(browser, track) {
+  const { page, errors } = await browser.open({
+    width: 960,
+    height: 540,
+    async prepare(p) {
+      await p.evaluateOnNewDocument(freeze);
+      await p.evaluateOnNewDocument(await readFile(join(import.meta.dirname, 'autopilot.js'), 'utf8'));
+      await p.setRequestInterception(true);
+      p.on('request', (r) => (r.url().includes('/music/') ? r.abort() : r.continue()));
+    },
+  });
+  await page.waitForNetworkIdle({ idleTime: 700 }); // small textures arrive after the game is ready
+  const result = await page.evaluate(play, track);
+  Object.assign(result.pictures, await photographScreens(page));
+  const now = { ...result, errors: errors.filter((e) => !e.includes('ERR_FAILED')) };
+  if (save) {
+    return { now };
+  }
+  const before = JSON.parse(await readFile(fileOf(track), 'utf8'));
+  return { now, before, changed: await changedPictures(page, before.pictures, now.pictures) };
+}
+
+const browser = await openBrowser({ root });
+let failed = false;
+try {
+  await mkdir(OUT, { recursive: true });
+  const results = await Promise.all([0, 1, 2].map((track) => record(browser, track)));
+  for (const [track, { now, before, changed }] of results.entries()) {
+    if (now.errors.length) {
+      console.log(`track ${track}: page errors`, now.errors.slice(0, 3));
+    }
+    failed ||= now.errors.length > 0;
+    if (save) {
+      await writeFile(fileOf(track), JSON.stringify(now));
+      console.log(
+        `track ${track}: saved ${now.log.length} records and ${Object.keys(now.pictures).length} pictures`,
+      );
+      continue;
+    }
+    const wrong = before.log.findIndex((entry, i) => JSON.stringify(entry) !== JSON.stringify(now.log[i]));
+    for (const name of changed) {
+      for (const [when, pictures] of [
+        ['before', before.pictures],
+        ['after', now.pictures],
+      ]) {
+        const png = Buffer.from((pictures[name] ?? '').split(',')[1] ?? '', 'base64');
+        await writeFile(join(OUT, `${track}-${name}-${when}.png`), png);
+      }
+    }
+    if (wrong < 0 && before.log.length === now.log.length && !changed.length) {
+      console.log(
+        `track ${track}: same (${now.log.length} records, ${Object.keys(now.pictures).length} pictures)`,
+      );
+      continue;
+    }
+    failed = true;
+    console.log(
+      `track ${track}: DIFFERENT. First changed record: ${wrong < 0 ? 'none' : before.log[wrong][0]}. Changed pictures: ${changed.join(', ') || 'none'}`,
+    );
+    if (wrong >= 0) {
+      console.log('  before', JSON.stringify(before.log[wrong][1]).slice(0, 300));
+      console.log('  now   ', JSON.stringify(now.log[wrong]?.[1])?.slice(0, 300));
+    }
+  }
+} finally {
+  await browser.close();
+}
+process.exit(failed ? 1 : 0);

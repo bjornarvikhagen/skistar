@@ -1,108 +1,365 @@
 import * as THREE from 'three';
-import { clamp } from '../gfx';
-import type { Track } from '../world/track';
+import { clamp } from '../math';
+import type { Slope } from '../world/track';
 
-/** Joints that carry the falling body, in the order the arrays use. */
-export const JOINTS = ['hipL', 'hipR', 'shL', 'shR', 'waist', 'head', 'elL', 'elR', 'haL', 'haR', 'knL', 'knR', 'anL', 'anR'] as const;
+/** Joints that carry the falling body, in the order the arrays use. Left and right are always next to each other. */
+export const JOINTS = [
+  'hipL',
+  'hipR',
+  'shL',
+  'shR',
+  'waist',
+  'head',
+  'elL',
+  'elR',
+  'haL',
+  'haR',
+  'knL',
+  'knR',
+  'anL',
+  'anR',
+] as const;
 export type Joint = (typeof JOINTS)[number];
-const J = Object.fromEntries(JOINTS.map((n, i) => [n, i])) as Record<Joint, number>;
+const J = Object.fromEntries(JOINTS.map((name, i) => [name, i])) as Record<Joint, number>;
+
+/** How thick the body is at each joint, in metres. */
 const RADIUS = [0.13, 0.13, 0.115, 0.115, 0.13, 0.15, 0.06, 0.06, 0.055, 0.055, 0.085, 0.085, 0.085, 0.085];
-const INV = [0.5, 0.5, 0.55, 0.55, 0.5, 0.9, 1.5, 1.5, 1.9, 1.9, 1.0, 1.0, 0.8, 0.8]; // one over mass, roughly
-export type Solids = (z: number, f: (x: number, z: number, r: number, top: number) => void) => void;
-export interface LooseSki { p: THREE.Vector3; v: THREE.Vector3; q: THREE.Quaternion; w: THREE.Vector3 }
+/** One over mass, roughly: how easily each joint is pushed around. */
+const LIGHTNESS = [0.5, 0.5, 0.55, 0.55, 0.5, 0.9, 1.5, 1.5, 1.9, 1.9, 1.0, 1.0, 0.8, 0.8];
 
-const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), dq = new THREE.Quaternion();
+const GRAVITY = 9.81;
+const SUBSTEP = 1 / 240;
+/** times per substep that the bones are pulled back to their length */
+const ROUNDS = 7;
+const TOP_SPEED = 30;
 
-/** A limp body: point masses held together by bones, joint limits and snow. Verlet, so spin and momentum carry over by themselves. */
+/** Calls `visit` for every tree, rock and wall near `z`: upright cylinders. */
+export type Solids = (z: number, visit: (x: number, z: number, radius: number, top: number) => void) => void;
+
+interface LooseSki {
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
+  turn: THREE.Quaternion;
+  spin: THREE.Vector3;
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+// reused every substep to avoid making thousands of vectors a second
+const tmp = new THREE.Vector3();
+const across = new THREE.Vector3();
+const front = new THREE.Vector3();
+const normal = new THREE.Vector3();
+const turn = new THREE.Quaternion();
+
+/**
+ * A limp body: point masses held together by bones, joint limits and snow.
+ *
+ * It uses Verlet integration: a joint has no speed of its own, only a place now (`p`) and a place before. Moving
+ * `p` therefore also changes the speed; moving both only shifts the joint. Spin and momentum carry over by themselves.
+ */
 export class Ragdoll {
-  p = JOINTS.map(() => new THREE.Vector3()); private o = JOINTS.map(() => new THREE.Vector3());
-  skis: LooseSki[] = [0, 1].map(() => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3() }));
-  time = 0; calm = 0; vel = new THREE.Vector3(); hit = 0;
-  private links: [number, number, number][] = []; private limits: [number, number, number, number][] = [];
-  private trunks: [number, number, number, number][] = []; private tick = 0;
+  readonly p = JOINTS.map(() => new THREE.Vector3());
+  private before = JOINTS.map(() => new THREE.Vector3());
+  readonly skis: LooseSki[] = [0, 1].map(() => ({
+    pos: new THREE.Vector3(),
+    vel: new THREE.Vector3(),
+    turn: new THREE.Quaternion(),
+    spin: new THREE.Vector3(),
+  }));
+  readonly vel = new THREE.Vector3();
+  /** seconds since the body came to rest */
+  calm = 0;
+  /** hardest knock in the last step, in metres per second */
+  hit = 0;
+  private time = 0;
+  private steps = 0;
+  /** pairs of joints at a fixed distance */
+  private bones: { a: number; b: number; length: number }[] = [];
+  /** pairs of joints that can't come closer or further apart than this */
+  private limits: { a: number; b: number; min: number; max: number }[] = [];
+  private obstacles: { x: number; z: number; r: number; top: number }[] = [];
 
   constructor(bind: THREE.Vector3[]) {
-    const d = (x: Joint, y: Joint) => bind[J[x]].distanceTo(bind[J[y]]);
-    const link = (x: Joint, y: Joint) => this.links.push([J[x], J[y], d(x, y)]);
-    const limit = (x: Joint, y: Joint, lo: number, hi = 9) => this.limits.push([J[x], J[y], lo, hi]);
-    link('hipL', 'hipR'); link('waist', 'hipL'); link('waist', 'hipR'); link('shL', 'shR'); link('waist', 'shL'); link('waist', 'shR'); link('head', 'shL'); link('head', 'shR');
-    for (const s of ['L', 'R'] as const) {
-      const t = s === 'L' ? 'R' : 'L';
-      link(`sh${s}`, `el${s}`); link(`el${s}`, `ha${s}`); link(`hip${s}`, `kn${s}`); link(`kn${s}`, `an${s}`);
-      limit(`sh${s}`, `hip${s}`, d(`sh${s}`, `hip${s}`) * 0.72, d(`sh${s}`, `hip${s}`) * 1.03); limit(`sh${s}`, `hip${t}`, d(`sh${s}`, `hip${t}`) * 0.76, d(`sh${s}`, `hip${t}`) * 1.05);
-      limit(`hip${s}`, `an${s}`, 0.38); limit(`sh${s}`, `ha${s}`, 0.2); limit(`ha${s}`, 'waist', 0.21); limit(`ha${s}`, 'head', 0.19); limit(`el${s}`, 'waist', 0.2); limit(`el${s}`, 'head', 0.2);
-      limit(`kn${s}`, 'waist', 0.3); limit(`kn${s}`, `sh${s}`, 0.27); limit(`kn${s}`, `hip${t}`, 0.24); limit(`an${s}`, `kn${t}`, 0.2); limit(`an${s}`, 'waist', 0.4);
+    const distance = (a: Joint, b: Joint) => bind[J[a]].distanceTo(bind[J[b]]);
+    const bone = (a: Joint, b: Joint) => this.bones.push({ a: J[a], b: J[b], length: distance(a, b) });
+    const limit = (a: Joint, b: Joint, min: number, max = Infinity) =>
+      this.limits.push({ a: J[a], b: J[b], min, max });
+    /** the same, as shares of the distance when standing up */
+    const flex = (a: Joint, b: Joint, min: number, max: number) =>
+      limit(a, b, distance(a, b) * min, distance(a, b) * max);
+
+    bone('hipL', 'hipR');
+    bone('waist', 'hipL');
+    bone('waist', 'hipR');
+    bone('shL', 'shR');
+    bone('waist', 'shL');
+    bone('waist', 'shR');
+    bone('head', 'shL');
+    bone('head', 'shR');
+    for (const [s, other] of [
+      ['L', 'R'],
+      ['R', 'L'],
+    ] as const) {
+      bone(`sh${s}`, `el${s}`);
+      bone(`el${s}`, `ha${s}`);
+      bone(`hip${s}`, `kn${s}`);
+      bone(`kn${s}`, `an${s}`);
+      // the torso bends and twists a little
+      flex(`sh${s}`, `hip${s}`, 0.72, 1.03);
+      flex(`sh${s}`, `hip${other}`, 0.76, 1.05);
+      // knees and elbows don't fold flat
+      limit(`hip${s}`, `an${s}`, 0.38);
+      limit(`sh${s}`, `ha${s}`, 0.2);
+      // body parts don't pass through each other
+      limit(`ha${s}`, 'waist', 0.21);
+      limit(`ha${s}`, 'head', 0.19);
+      limit(`el${s}`, 'waist', 0.2);
+      limit(`el${s}`, 'head', 0.2);
+      limit(`kn${s}`, 'waist', 0.3);
+      limit(`kn${s}`, `sh${s}`, 0.27);
+      limit(`kn${s}`, `hip${other}`, 0.24);
+      limit(`an${s}`, `kn${other}`, 0.2);
+      limit(`an${s}`, 'waist', 0.4);
     }
-    limit('knL', 'knR', 0.17, 0.75); limit('anL', 'anR', 0.19, 1.05); limit('head', 'waist', d('head', 'waist') * 0.86, d('head', 'waist') * 1.02);
+    // no splits
+    limit('knL', 'knR', 0.17, 0.75);
+    limit('anL', 'anR', 0.19, 1.05);
+    flex('head', 'waist', 0.86, 1.02);
   }
 
-  start(at: THREE.Vector3[], v: THREE.Vector3[]) {
-    at.forEach((p, i) => { this.p[i].copy(p); this.o[i].copy(p).addScaledVector(v[i], -1 / 240); });
-    this.time = this.calm = this.hit = this.tick = 0; this.trunks = [];
+  /** Begins a fall with every joint somewhere, at some speed. */
+  start(at: THREE.Vector3[], speed: THREE.Vector3[]) {
+    at.forEach((p, i) => {
+      this.p[i].copy(p);
+      this.before[i].copy(p).addScaledVector(speed[i], -SUBSTEP);
+    });
+    this.time = this.calm = this.hit = this.steps = 0;
+    this.obstacles = [];
   }
 
-  step(dt: number, track: Track, solids?: Solids) {
-    this.time += dt; this.hit = 0; const mid = this.p[J.waist];
-    if (this.tick++ % 8 === 0 && solids) { this.trunks = []; solids(mid.z, (x, z, r, top) => { if (Math.hypot(x - mid.x, z - mid.z) < r + 3.5) this.trunks.push([x, z, r, top]); }); }
-    const sub = Math.max(1, Math.round(dt * 240)), h = 1 / 240, before = c.copy(mid).clone();
-    for (let k = 0; k < sub; k++) this.sub(h, track);
-    this.vel.lerp(a.copy(mid).sub(before).divideScalar(sub * h), 0.2);
+  step(dt: number, track: Slope, solids?: Solids) {
+    this.time += dt;
+    this.hit = 0;
+    if (this.steps++ % 8 === 0) {
+      this.findObstacles(solids);
+    }
+    const waist = this.p[J.waist];
+    const start = waist.clone();
+    const substeps = Math.max(1, Math.round(dt / SUBSTEP));
+    for (let i = 0; i < substeps; i++) {
+      this.substep(track);
+    }
+    this.vel.lerp(
+      tmp
+        .copy(waist)
+        .sub(start)
+        .divideScalar(substeps * SUBSTEP),
+      0.2,
+    );
     this.calm = this.vel.length() < 1.3 ? this.calm + dt : 0;
-    for (const s of this.skis) this.ski(s, dt, track);
+    for (const ski of this.skis) {
+      slideSki(ski, dt, track);
+    }
   }
 
-  private sub(h: number, track: Track) {
-    const { p, o } = this;
+  private findObstacles(solids?: Solids) {
+    const waist = this.p[J.waist];
+    this.obstacles = [];
+    solids?.(waist.z, (x, z, r, top) => {
+      if (Math.hypot(x - waist.x, z - waist.z) < r + 3.5) {
+        this.obstacles.push({ x, z, r, top });
+      }
+    });
+  }
+
+  private substep(track: Slope) {
+    this.move();
+    this.brace();
+    for (let round = 0; round < ROUNDS; round++) {
+      this.holdTogether();
+      this.bendTheRightWay();
+    }
+    for (let i = 0; i < this.p.length; i++) {
+      this.hitObstacles(i);
+      this.hitSnow(i, track);
+    }
+  }
+
+  private move() {
+    const { p, before } = this;
+    const average = normal.set(0, 0, 0);
+    let mass = 0;
+    for (let i = 0; i < p.length; i++) {
+      average.addScaledVector(tmp.copy(p[i]).sub(before[i]), 1 / LIGHTNESS[i]);
+      mass += 1 / LIGHTNESS[i];
+    }
+    average.divideScalar(mass);
     // flailing dies out as the fall goes on; the slide itself keeps its speed
-    const mean = n.set(0, 0, 0); let M = 0; for (let i = 0; i < p.length; i++) { const m = 1 / INV[i]; mean.addScaledVector(a.copy(p[i]).sub(o[i]), m); M += m; } mean.divideScalar(M);
-    const loss = 1 - Math.exp(-(0.35 + clamp(this.time - 0.7, 0, 2) * 3.2) * h);
-    for (let i = 0; i < p.length; i++) { a.copy(p[i]).sub(o[i]).lerp(mean, loss); const m = a.length(), cap = 30 * h; if (m > cap) a.multiplyScalar(cap / m); a.y -= 9.81 * h * h; o[i].copy(p[i]); p[i].add(a); }
-    // the first instinct is to curl up and cover the face; then the body goes loose
-    const tone = clamp(1.1 - this.time * 0.9, 0.12, 1) * h, X = b.copy(p[J.shR]).sub(p[J.shL]).normalize(), F = c.copy(X).cross(a.copy(p[J.head]).sub(p[J.waist]).normalize()).negate();
+    const settle = 1 - Math.exp(-(0.35 + clamp(this.time - 0.7, 0, 2) * 3.2) * SUBSTEP);
+    for (let i = 0; i < p.length; i++) {
+      const motion = tmp.copy(p[i]).sub(before[i]).lerp(average, settle);
+      const distance = motion.length();
+      const most = TOP_SPEED * SUBSTEP;
+      if (distance > most) {
+        motion.multiplyScalar(most / distance);
+      }
+      motion.y -= GRAVITY * SUBSTEP * SUBSTEP;
+      before[i].copy(p[i]);
+      p[i].add(motion);
+    }
+  }
+
+  /** The first instinct is to curl up and cover the face; then the body goes loose. */
+  private brace() {
+    const { p } = this;
+    const strength = clamp(1.1 - this.time * 0.9, 0.12, 1) * SUBSTEP;
+    across.copy(p[J.shR]).sub(p[J.shL]).normalize();
+    front.copy(across).cross(tmp.copy(p[J.head]).sub(p[J.waist]).normalize()).negate();
     for (const s of [0, 1]) {
-      const sx = s ? 1 : -1; this.pull(J.haL + s, a.copy(p[J.head]).addScaledVector(F, 0.3).addScaledVector(X, sx * 0.13), tone * 5, J.waist);
-      this.pull(J.knL + s, a.copy(p[J.waist]).addScaledVector(F, 0.36).addScaledVector(X, sx * 0.14), tone * 3, J.waist);
+      const side = s ? 1 : -1;
+      tmp
+        .copy(p[J.head])
+        .addScaledVector(front, 0.3)
+        .addScaledVector(across, side * 0.13);
+      this.pull(J.haL + s, tmp, strength * 5);
+      tmp
+        .copy(p[J.waist])
+        .addScaledVector(front, 0.36)
+        .addScaledVector(across, side * 0.14);
+      this.pull(J.knL + s, tmp, strength * 3);
     }
-    for (let it = 0; it < 7; it++) {
-      for (const [i, j, d] of this.links) this.hold(i, j, d, 1);
-      for (const [i, j, lo, hi] of this.limits) { const d = p[i].distanceTo(p[j]); if (d < lo) this.hold(i, j, lo, 0.6); else if (d > hi) this.hold(i, j, hi, 0.6); }
-      this.hinges();
+  }
+
+  /** Muscles: pulls a joint towards a place, and the waist the other way. Uses up `to`. */
+  private pull(joint: number, to: THREE.Vector3, strength: number) {
+    const force = to.sub(this.p[joint]).multiplyScalar(strength);
+    this.shift(joint, force, 1, 0.8);
+    this.shift(J.waist, force.multiplyScalar((-LIGHTNESS[J.waist] / LIGHTNESS[joint]) * 0.5), 1, 0.8);
+  }
+
+  /** Moves a joint. `calmly` is the share of the move that does not turn into speed, 0 to 1. */
+  private shift(joint: number, by: THREE.Vector3, amount: number, calmly: number) {
+    this.p[joint].addScaledVector(by, amount);
+    this.before[joint].addScaledVector(by, amount * calmly);
+  }
+
+  private holdTogether() {
+    for (const { a, b, length } of this.bones) {
+      this.setDistance(a, b, length, 1, 0);
     }
-    for (let i = 0; i < p.length; i++) this.touch(i, track, h);
+    for (const { a, b, min, max } of this.limits) {
+      const distance = this.p[a].distanceTo(this.p[b]);
+      if (distance < min) {
+        this.setDistance(a, b, min, 0.6, 0.85); // limits stop motion, they don't throw it back
+      } else if (distance > max) {
+        this.setDistance(a, b, max, 0.6, 0.85);
+      }
+    }
   }
-  private pull(i: number, to: THREE.Vector3, k: number, from: number) { a.copy(to).sub(this.p[i]).multiplyScalar(k); this.p[i].add(a); this.o[i].addScaledVector(a, 0.8); a.multiplyScalar((-INV[from] / INV[i]) * 0.5); this.p[from].add(a); this.o[from].addScaledVector(a, 0.8); }
-  private hold(i: number, j: number, d: number, k: number) {
-    const A = this.p[i], B = this.p[j]; a.copy(B).sub(A); const l = a.length() || 1e-6; a.multiplyScalar(((l - d) / l) * k / (INV[i] + INV[j])); A.addScaledVector(a, INV[i]); B.addScaledVector(a, -INV[j]);
-    if (k < 1) { this.o[i].addScaledVector(a, INV[i] * 0.85); this.o[j].addScaledVector(a, -INV[j] * 0.85); } // joint limits stop motion, they don't throw it back
+
+  private setDistance(a: number, b: number, wanted: number, strength: number, calmly: number) {
+    const apart = tmp.copy(this.p[b]).sub(this.p[a]);
+    const distance = apart.length() || 1e-6;
+    apart.multiplyScalar((((distance - wanted) / distance) * strength) / (LIGHTNESS[a] + LIGHTNESS[b]));
+    this.shift(a, apart, LIGHTNESS[a], calmly);
+    this.shift(b, apart, -LIGHTNESS[b], calmly);
   }
+
   /** Knees only bend forwards, and the back folds much further forwards than backwards. */
-  private hinges() {
-    const { p } = this, X = b.copy(p[J.hipR]).sub(p[J.hipL]).normalize();
+  private bendTheRightWay() {
+    const { p } = this;
+    across.copy(p[J.hipR]).sub(p[J.hipL]).normalize();
     for (const s of [0, 1]) {
-      const H = p[J.hipL + s], K = p[J.knL + s], A = p[J.anL + s], f = n.copy(X).cross(a.copy(A).sub(H)).normalize(), d = a.copy(K).sub(H).dot(f) * 0.5 + a.copy(K).sub(A).dot(f) * 0.5;
-      if (d < 0.025) { const e = 0.025 - d; for (const [P, i, w] of [[K, J.knL + s, 0.6], [H, J.hipL + s, -0.2], [A, J.anL + s, -0.2]] as const) { P.addScaledVector(f, e * w); this.o[i].addScaledVector(f, e * w * 0.85); } }
+      const [hip, knee, ankle] = [J.hipL + s, J.knL + s, J.anL + s];
+      front.copy(across).cross(tmp.copy(p[ankle]).sub(p[hip])).normalize();
+      const bend =
+        tmp.copy(p[knee]).sub(p[hip]).dot(front) * 0.5 + tmp.copy(p[knee]).sub(p[ankle]).dot(front) * 0.5;
+      if (bend < 0.025) {
+        const missing = 0.025 - bend;
+        this.shift(knee, front, missing * 0.6, 0.85);
+        this.shift(hip, front, missing * -0.2, 0.85);
+        this.shift(ankle, front, missing * -0.2, 0.85);
+      }
     }
-    const W = p[J.waist], y = a.copy(W).multiplyScalar(2).sub(p[J.hipL]).sub(p[J.hipR]).normalize(), fwd = n.copy(X).cross(y).negate(), lean = a.copy(p[J.shL]).add(p[J.shR]).multiplyScalar(0.5).sub(W).dot(fwd);
-    if (lean < -0.09) { const e = (-0.09 - lean) * 0.4; for (const [i, w] of [[J.shL, 1], [J.shR, 1], [J.waist, -1]] as const) { p[i].addScaledVector(fwd, e * w); this.o[i].addScaledVector(fwd, e * w * 0.85); } }
-  }
-  private touch(i: number, track: Track, h: number) {
-    const P = this.p[i], O = this.o[i], r = RADIUS[i];
-    for (const [x, z, R, top] of this.trunks) {
-      const dx = P.x - x, dz = P.z - z, d = Math.hypot(dx, dz) || 1e-5, e = R + r - d; if (e <= 0 || P.y > top) continue;
-      n.set(dx / d, 0, dz / d); P.addScaledVector(n, e); a.copy(P).sub(O); const vn = a.dot(n); a.addScaledVector(n, -vn).multiplyScalar(0.93).addScaledVector(n, Math.max(0, -vn) * 0.2 * 0); O.copy(P).sub(a); this.hit = Math.max(this.hit, Math.abs(vn) / h);
+    const waist = p[J.waist];
+    const up = tmp.copy(waist).multiplyScalar(2).sub(p[J.hipL]).sub(p[J.hipR]).normalize();
+    front.copy(across).cross(up).negate();
+    const lean = tmp.copy(p[J.shL]).add(p[J.shR]).multiplyScalar(0.5).sub(waist).dot(front);
+    if (lean < -0.09) {
+      const missing = (-0.09 - lean) * 0.4;
+      this.shift(J.shL, front, missing, 0.85);
+      this.shift(J.shR, front, missing, 0.85);
+      this.shift(J.waist, front, -missing, 0.85);
     }
-    const g = track.height(P.x, -P.z), deep = g + r - P.y; if (deep <= 0) return;
-    track.normal(P.x, -P.z, n); const push = deep * n.y; P.addScaledVector(n, push);
-    a.copy(P).sub(O); const vn = a.dot(n) - push; this.hit = Math.max(this.hit, -vn / h);
-    a.addScaledVector(n, -a.dot(n)); const m = a.length() || 1e-9;
-    a.multiplyScalar(Math.max(0, 1 - (0.5 * push) / m - (1.1 + this.time * 0.55) * h));      // sliding friction, plus ploughing through the top layer
-    O.copy(P).sub(a);
   }
-  private ski(s: LooseSki, dt: number, track: Track) {
-    s.v.y -= 9.81 * dt; s.p.addScaledVector(s.v, dt); const w = s.w.length(); if (w > 1e-4) s.q.premultiply(dq.setFromAxisAngle(a.copy(s.w).divideScalar(w), w * dt)).normalize();
-    const g = track.height(s.p.x, -s.p.z); if (s.p.y > g + 0.02) return;
-    s.p.y = g + 0.01; track.normal(s.p.x, -s.p.z, n); const vn = s.v.dot(n); if (vn < 0) s.v.addScaledVector(n, -vn * 1.15);
-    const v = s.v.length(); if (v > 1e-4) s.v.multiplyScalar(Math.max(0, 1 - ((5.2 + v * 0.35) * dt) / v)); s.w.multiplyScalar(Math.exp(-7 * dt));
-    a.copy(UP).applyQuaternion(s.q); if (a.dot(n) < 0) a.negate(); s.q.slerp(dq.setFromUnitVectors(a, n).multiply(s.q), 1 - Math.exp(-12 * dt)).normalize();
+
+  private hitObstacles(i: number) {
+    const p = this.p[i];
+    for (const { x, z, r, top } of this.obstacles) {
+      const distance = Math.hypot(p.x - x, p.z - z) || 1e-5;
+      const deep = r + RADIUS[i] - distance;
+      if (deep <= 0 || p.y > top) {
+        continue;
+      }
+      normal.set((p.x - x) / distance, 0, (p.z - z) / distance);
+      p.addScaledVector(normal, deep);
+      const motion = tmp.copy(p).sub(this.before[i]);
+      const into = motion.dot(normal);
+      motion.addScaledVector(normal, -into).multiplyScalar(0.93);
+      this.before[i].copy(p).sub(motion);
+      this.hit = Math.max(this.hit, Math.abs(into) / SUBSTEP);
+    }
   }
+
+  private hitSnow(i: number, track: Slope) {
+    const p = this.p[i];
+    const deep = track.height(p.x, -p.z) + RADIUS[i] - p.y;
+    if (deep <= 0) {
+      return;
+    }
+    track.normal(p.x, -p.z, normal);
+    const push = deep * normal.y;
+    p.addScaledVector(normal, push);
+    const motion = tmp.copy(p).sub(this.before[i]);
+    this.hit = Math.max(this.hit, (push - motion.dot(normal)) / SUBSTEP);
+    motion.addScaledVector(normal, -motion.dot(normal));
+    // sliding friction, plus ploughing through the top layer
+    const friction = (0.5 * push) / (motion.length() || 1e-9);
+    const ploughing = (1.1 + this.time * 0.55) * SUBSTEP;
+    motion.multiplyScalar(Math.max(0, 1 - friction - ploughing));
+    this.before[i].copy(p).sub(motion);
+  }
+}
+
+/** A ski on its own: flies, lands, turns flat and slides to a stop. */
+function slideSki(ski: LooseSki, dt: number, track: Slope) {
+  const { pos, vel, spin } = ski;
+  vel.y -= GRAVITY * dt;
+  pos.addScaledVector(vel, dt);
+  const spinning = spin.length();
+  if (spinning > 1e-4) {
+    const axis = tmp.copy(spin).divideScalar(spinning);
+    ski.turn.premultiply(turn.setFromAxisAngle(axis, spinning * dt)).normalize();
+  }
+  const snow = track.height(pos.x, -pos.z);
+  if (pos.y > snow + 0.02) {
+    return;
+  }
+  pos.y = snow + 0.01;
+  track.normal(pos.x, -pos.z, normal);
+  const into = vel.dot(normal);
+  if (into < 0) {
+    vel.addScaledVector(normal, -into * 1.15);
+  }
+  const speed = vel.length();
+  if (speed > 1e-4) {
+    vel.multiplyScalar(Math.max(0, 1 - ((5.2 + speed * 0.35) * dt) / speed));
+  }
+  spin.multiplyScalar(Math.exp(-7 * dt));
+  const top = tmp.copy(UP).applyQuaternion(ski.turn);
+  if (top.dot(normal) < 0) {
+    top.negate(); // lies on its top
+  }
+  const flat = turn.setFromUnitVectors(top, normal).multiply(ski.turn);
+  ski.turn.slerp(flat, 1 - Math.exp(-12 * dt)).normalize();
 }

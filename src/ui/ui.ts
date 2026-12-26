@@ -1,73 +1,250 @@
 import './style.css';
-import { GEAR, SLOTS, pick, saveGear, type Loadout, type Slot } from '../skier/gear';
-import { TRACKS, Track } from '../world/track';
+import { type Loadout, type Slot, saveGear } from '../skier/gear';
+import { TRACKS, type TrackDef } from '../world/track';
+import { allScreens, escapeHtml, gearSlots, number, type Result, resultCard, trackCard } from './html';
+import { drawRoute, type Route } from './route';
 
-const $ = <T extends Element = HTMLElement>(q: string) => document.querySelector(q) as T;
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 export type Screen = 'menu' | 'gear' | 'hud' | 'pause' | 'result' | 'none';
-export interface Result { score: number; best: number; fresh: boolean; medal: number; rows: [string, string][]; last: boolean }
-export interface Actions { select(i: number): void; ride(i: number): void; screen(s: Screen): void; gear(l: Loadout): void; song(f: File): void; mute(): boolean; resume(): void; restart(): void; next(): void; tick(): void }
 
-/** The run seen from the lift map: its bends, stretched to fill the box. */
-function route(t: Track, w: number, h: number) {
-  const P: [number, number][] = [], long = t.def.bends[0], cx = (s: number) => Math.sin((s / long[1]) * Math.PI * 2 + long[2]); let lo = 1e9, hi = -1e9;
-  for (let i = 0; i <= 60; i++) { const x = cx((i / 60) * t.def.length); lo = Math.min(lo, x); hi = Math.max(hi, x); P.push([x, i / 60]); }
-  const at = (u: number): [number, number] => [((cx(u * t.def.length) - lo) / (hi - lo || 1)) * (w - 14) + 7, u * (h - 14) + 7];
-  return { d: 'M' + P.map(([, u]) => at(u).map((v) => v.toFixed(1)).join(' ')).join('L'), at };
+/** What the player can ask for by clicking. */
+export interface UiEvents {
+  select(track: number): void;
+  ride(track: number): void;
+  screen(screen: Screen): void;
+  gear(gear: Loadout): void;
+  song(file: File): void;
+  mute(): void;
+  resume(): void;
+  restart(): void;
+  next(): void;
+  /** the mouse moved over a button, or a choice was made */
+  tick(): void;
 }
 
+const find = <T extends Element = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
+const findAll = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)];
+const onClick = (selector: string, action: () => void) => {
+  find(selector).onclick = action;
+};
+
+/** Everything drawn on top of the mountain. */
 export class UI {
-  screen: Screen = 'none'; sel = 0; private map!: ReturnType<typeof route>; private words: HTMLElement[]; private tt = 0;
-  constructor(readonly act: Actions, public load: Loadout, readonly best: (id: string) => number) {
-    $('#ui').innerHTML = `
-      <section class="screen" id="menu"><h1 class="show"><span>ski</span><span>$tar</span></h1>
-        <div class="top"><button class="pill" id="b-gear">Gear</button><label class="pill" tabindex="0"><span id="songname">Add your song</span><input id="song" type="file" accept="audio/*" hidden></label><button class="pill" id="b-mute"></button></div>
-        <div class="runs"></div></section>
-      <section class="screen" id="gear"><div class="panel"><h2 class="show">Gear</h2><div id="slots"></div><button class="pill go" id="b-done">Looks good</button></div></section>
-      <section class="screen" id="hud"><svg id="route" viewBox="0 0 70 300" preserveAspectRatio="none"><path fill="none" stroke="#fff6e6" stroke-width="5" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg><svg id="dot" style="left:0;top:0;width:22px;height:22px;overflow:visible"><circle r="9" fill="#f4553a" stroke="#fff6e6" stroke-width="4"/></svg>
-        <div id="score"><div class="show">0</div><div id="flow"><i></i><b class="show">x1</b></div></div><div id="pops"></div><div id="speed" class="show"><span>0</span><small>km/h</small></div><div id="count" class="show"></div>
-        <div id="help"><span><kbd>←</kbd> <kbd>→</kbd> carve, spin in the air</span><span><kbd>Space</kbd> hold, release to jump</span><span><kbd>↑</kbd> tuck, front flip</span><span><kbd>↓</kbd> brake, back flip</span><span><kbd>Shift</kbd> grab</span></div></section>
-      <section class="screen" id="pause"><div class="card"><h2 class="show">Paused</h2><p style="margin:14px 0 22px">The mountain will wait.</p><div class="row"><button class="pill go" id="p-go">Keep skiing</button><button class="pill" id="p-re">Start over</button><button class="pill" id="p-menu">Menu</button></div></div></section>
-      <section class="screen" id="result"></section><div id="drop" class="show">Drop your song</div><div id="toast" role="status"></div>
-      <div id="wipe"><div><b class="show">ski$tar</b><i></i></div></div>`;
-    this.words = [...document.querySelectorAll<HTMLElement>('#menu h1 span')];
-    this.runs(); this.slots(); this.mute(false);
-    $('#b-gear').onclick = () => act.screen('gear'); $('#b-done').onclick = () => act.screen('menu');
-    $('#b-mute').onclick = () => { act.mute(); this.mute(true); }; $('#p-go').onclick = () => act.resume(); $('#p-re').onclick = () => act.restart(); $('#p-menu').onclick = () => act.screen('menu');
-    const song = $<HTMLInputElement>('#song'); song.onchange = () => { if (song.files?.[0]) act.song(song.files[0]); song.value = ''; };
-    let depth = 0; addEventListener('dragenter', (e) => { e.preventDefault(); depth++; $('#drop').classList.add('on'); }); addEventListener('dragover', (e) => e.preventDefault());
-    addEventListener('dragleave', () => { if (--depth <= 0) $('#drop').classList.remove('on'); }); addEventListener('drop', (e) => { e.preventDefault(); depth = 0; $('#drop').classList.remove('on'); const f = e.dataTransfer?.files[0]; if (f) act.song(f); });
-    document.querySelectorAll('button').forEach((b) => b.addEventListener('pointerenter', () => act.tick()));
+  /** the chosen track */
+  sel = 0;
+  private screen: Screen = 'none';
+  private route!: Route;
+  private toastTimer = 0;
+  /** what the numbers show now, to change the page only when needed */
+  private shown = { score: '', speed: '', mult: '' };
+
+  constructor(
+    private on: UiEvents,
+    private gear: Loadout,
+  ) {
+    find('#ui').innerHTML = allScreens();
+    this.showTracks();
+    this.showGear();
+    onClick('#b-gear', () => on.screen('gear'));
+    onClick('#b-done', () => on.screen('menu'));
+    onClick('#b-mute', () => on.mute());
+    onClick('#p-go', () => on.resume());
+    onClick('#p-re', () => on.restart());
+    onClick('#p-menu', () => on.screen('menu'));
+    this.acceptSongs();
+    for (const button of findAll('button')) {
+      button.addEventListener('pointerenter', () => on.tick());
+    }
   }
-  mute(flip: boolean) { const m = localStorage.getItem('hoh.mute') === '1'; void flip; $('#b-mute').textContent = m ? 'Sound off' : 'Sound on'; }
-  runs() {
-    const el = $('#menu .runs');
-    el.innerHTML = TRACKS.map((d, i) => { const r = route(new Track(d), 74, 200), b = this.best(d.id), m = d.medals.filter((x) => b >= x).length; return `<button class="run${i === this.sel ? ' sel' : ''}" data-i="${i}"><svg viewBox="0 0 74 200" aria-hidden="true"><path d="${r.d}" fill="none" stroke="${i === 1 ? '#ffc22e' : '#fff6e6'}" stroke-width="9" stroke-linecap="round"/></svg><span><span class="show" style="display:block">${d.name}</span><small>${d.level}, ${(d.length / 1000).toFixed(1)} km${b ? `. Best ${b.toLocaleString('en')}${m ? `, ${['bronze', 'silver', 'gold'][m - 1]}` : ''}` : ''}</small></span><span class="foot"><p>${d.blurb}</p><span class="start">Ride</span></span></button>`; }).join('');
-    el.querySelectorAll<HTMLElement>('.run').forEach((b) => (b.onclick = () => { const i = +b.dataset.i!; this.sel = i; el.querySelectorAll('.run').forEach((e, k) => e.classList.toggle('sel', k === i)); this.act.ride(i); }));
+
+  /** From the file picker, or dropped anywhere on the window. */
+  private acceptSongs() {
+    const input = find<HTMLInputElement>('#song');
+    const use = (files?: FileList | null) => {
+      if (files?.[0]) {
+        this.on.song(files[0]);
+      }
+    };
+    input.onchange = () => {
+      use(input.files);
+      input.value = ''; // so the same file can be chosen again
+    };
+    // every element inside the window sends its own enter and leave, so count them
+    let depth = 0;
+    const show = () => find('#drop').classList.toggle('on', depth > 0);
+    addEventListener('dragover', (e) => e.preventDefault());
+    addEventListener('dragenter', (e) => {
+      e.preventDefault();
+      depth++;
+      show();
+    });
+    addEventListener('dragleave', () => {
+      depth--;
+      show();
+    });
+    addEventListener('drop', (e) => {
+      e.preventDefault();
+      depth = 0;
+      show();
+      use(e.dataTransfer?.files);
+    });
   }
-  select(i: number) { this.sel = (i + TRACKS.length) % TRACKS.length; document.querySelectorAll('.run').forEach((e, k) => e.classList.toggle('sel', k === this.sel)); this.act.select(this.sel); this.act.tick(); }
-  slots() {
-    $('#slots').innerHTML = SLOTS.map(([k, label]) => { const o = pick(k, this.load[k]); return `<div class="slot"><div>${label}<span>${o.name}</span></div><div class="sw">${GEAR[k].map((g, i) => { const c = g.colours; return `<button aria-pressed="${i === this.load[k]}" aria-label="${g.name}" title="${g.name}" data-k="${k}" data-i="${i}" style="background-image:linear-gradient(135deg,${c[0]} 56%,${c[1]} 56% 80%,${(c as string[])[2] ?? c[1]} 80%)"></button>`; }).join('')}</div>${o.stats ? `<div class="stats"><span>Speed</span><i style="--v:${o.stats.speed}"></i><span>Turning</span><i style="--v:${o.stats.turn}"></i><span>Pop</span><i style="--v:${o.stats.pop}"></i></div><small>${o.note}</small>` : ''}</div>`; }).join('');
-    $('#slots').querySelectorAll<HTMLElement>('button').forEach((b) => (b.onclick = () => { const k = b.dataset.k as Slot, i = b.dataset.i!; this.load = { ...this.load, [k]: +i }; saveGear(this.load); this.act.gear(this.load); this.act.tick(); this.slots(); $<HTMLElement>(`#slots [data-k=${k}][data-i="${i}"]`).focus({ preventScroll: true }); }));
+
+  // --- screens ---
+
+  show(screen: Screen) {
+    this.screen = screen;
+    for (const id of ['menu', 'gear', 'hud', 'pause', 'result']) {
+      const isBehindPause = id === 'hud' && screen === 'pause';
+      find(`#${id}`).classList.toggle('on', id === screen || isBehindPause);
+    }
+    if (screen === 'menu') {
+      this.showTracks();
+    }
   }
-  show(s: Screen) { this.screen = s; for (const id of ['menu', 'gear', 'hud', 'pause', 'result']) $(`#${id}`).classList.toggle('on', id === s || (id === 'hud' && s === 'pause')); if (s === 'menu') this.runs(); }
-  wipe(on: boolean, p = 0) { const w = $('#wipe'); w.classList.toggle('off', !on); w.style.setProperty('--p', String(p)); w.style.pointerEvents = on ? 'auto' : 'none'; return new Promise((r) => setTimeout(r, on ? 460 : 0)); }
-  song(name: string) { $('#songname').textContent = name ? (name.length > 34 ? name.slice(0, 32) + '…' : name) : 'Add your song'; }
-  toast(t: string) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(this.tt); this.tt = window.setTimeout(() => e.classList.remove('on'), 3600); }
-  begin(t: Track, help: boolean) { this.map = route(t, 70, 300); $('#route path').setAttribute('d', this.map.d); $('#help').classList.toggle('off', !help); $('#pops').innerHTML = ''; }
-  hideHelp() { $('#help').classList.add('off'); }
-  count(t: string) { const c = $('#count'); if (c.textContent !== t) { c.textContent = t; if (t) c.animate([{ transform: 'scale(1.35)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 230, easing: 'cubic-bezier(.2,1.5,.4,1)' }); } }
-  pop(t: string, sub = '', cls = '') { const p = $('#pops'); while (p.children.length > 2) p.firstChild!.remove(); const e = document.createElement('div'); e.className = `pop show ${cls}`; e.innerHTML = esc(t) + (sub ? `<small>${esc(sub)}</small>` : ''); p.append(e); setTimeout(() => e.remove(), 1500); }
-  private shown = { sc: -1, sp: -1, m: -1 };
-  hud(score: number, mult: number, flow: number, kmh: number, u: number) {
-    const s = this.shown, sc = Math.round(score), sp = Math.round(kmh);
-    if (sc !== s.sc) { $('#score .show').textContent = sc.toLocaleString('en'); s.sc = sc; } if (sp !== s.sp) { $('#speed span').textContent = String(sp); s.sp = sp; } if (mult !== s.m) { $('#flow b').textContent = `x${mult}`; s.m = mult; }
-    $('#flow').style.setProperty('--f', flow.toFixed(3)); const r = $('#route').getBoundingClientRect(), [x, y] = this.map.at(Math.min(1, Math.max(0, u))); $<HTMLElement>('#dot').style.transform = `translate(${r.left + (x / 70) * r.width}px,${r.top + (y / 300) * r.height}px)`;
+
+  /** The curtain between tracks, with a progress bar. Resolves when it is closed. */
+  wipe(closed: boolean, progress = 0) {
+    const curtain = find('#wipe');
+    curtain.classList.toggle('off', !closed);
+    curtain.style.setProperty('--p', String(progress));
+    curtain.style.pointerEvents = closed ? 'auto' : 'none';
+    return new Promise<void>((done) => setTimeout(done, closed ? 460 : 0));
   }
-  beat(b: number, t: number) { if (this.screen === 'menu') this.words.forEach((w, i) => w.style.setProperty('--w', (30 + 16 * Math.sin(t * 0.9 + i * 1.9) + b * 34 * (i === 1 ? -0.6 : 1)).toFixed(1))); if (this.screen === 'hud') $('#flow').style.setProperty('--beat', b.toFixed(3)); }
-  result(r: Result) {
-    const m = ['', 'Bronze', 'Silver', 'Gold'][r.medal], c = ['', '#e39a68', '#cfd9e2', '#ffc22e'][r.medal], e = $('#result');
-    e.innerHTML = `<div class="card">${m ? `<div class="medal" style="--m:${c}">${m}</div>` : ''}<h2 class="show">${['Down in one piece', 'Lovely', 'Smitten', 'Total ski$tar'][r.medal]}</h2><div class="big show">${r.score.toLocaleString('en')}</div><p>${r.fresh ? 'Your best yet.' : `Your best is ${r.best.toLocaleString('en')}.`}</p><dl>${r.rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl><div class="row"><button class="pill go" id="r-re">Again</button>${r.last ? '' : '<button class="pill" id="r-next">Next run</button>'}<button class="pill" id="r-menu">Menu</button></div></div>`;
-    $('#r-re').onclick = () => this.act.restart(); $('#r-menu').onclick = () => this.act.screen('menu'); const n = $('#r-next'); if (n) n.onclick = () => this.act.next(); $<HTMLElement>('#r-re').focus();
+
+  /** A message at the bottom of the screen. */
+  toast(text: string) {
+    const toast = find('#toast');
+    toast.textContent = text;
+    toast.classList.add('on');
+    clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => toast.classList.remove('on'), 3600);
+  }
+
+  // --- menu ---
+
+  private showTracks() {
+    find('.runs').innerHTML = TRACKS.map((track, i) => trackCard(track, i, i === this.sel)).join('');
+    findAll('.run').forEach((card, i) => {
+      card.onclick = () => {
+        this.mark(i);
+        this.on.ride(i);
+      };
+    });
+  }
+  private mark(track: number) {
+    this.sel = track;
+    findAll('.run').forEach((card, i) => {
+      card.classList.toggle('sel', i === track);
+    });
+  }
+  /** Chooses a track without riding it; past the last one comes the first. */
+  select(track: number) {
+    this.mark((track + TRACKS.length) % TRACKS.length);
+    this.on.select(this.sel);
+    this.on.tick();
+  }
+  showMute(muted: boolean) {
+    find('#b-mute').textContent = muted ? 'Sound off' : 'Sound on';
+  }
+  song(name: string) {
+    const short = name.length > 34 ? `${name.slice(0, 32)}…` : name;
+    find('#songname').textContent = short || 'Add your song';
+  }
+  /** The title swells to the music, and the flow bar pulses. */
+  beat(beat: number, time: number) {
+    if (this.screen === 'menu') {
+      findAll('#menu h1 span').forEach((word, i) => {
+        const weight = 30 + 16 * Math.sin(time * 0.9 + i * 1.9) + beat * 34 * (i === 1 ? -0.6 : 1);
+        word.style.setProperty('--w', weight.toFixed(1));
+      });
+    } else if (this.screen === 'hud') {
+      find('#flow').style.setProperty('--beat', beat.toFixed(3));
+    }
+  }
+
+  // --- gear ---
+
+  private showGear() {
+    find('#slots').innerHTML = gearSlots(this.gear);
+    for (const button of findAll('#slots button')) {
+      button.onclick = () => this.wear(button.dataset.k as Slot, Number(button.dataset.i));
+    }
+  }
+  private wear(slot: Slot, option: number) {
+    this.gear = { ...this.gear, [slot]: option };
+    saveGear(this.gear);
+    this.on.gear(this.gear);
+    this.on.tick();
+    this.showGear();
+    find(`#slots [data-k=${slot}][data-i="${option}"]`).focus({ preventScroll: true });
+  }
+
+  // --- riding ---
+
+  begin(track: TrackDef, help: boolean) {
+    this.route = drawRoute(track, 70, 300);
+    find('#route path').setAttribute('d', this.route.path);
+    find('#help').classList.toggle('off', !help);
+    find('#pops').innerHTML = '';
+  }
+  hideHelp() {
+    find('#help').classList.add('off');
+  }
+
+  count(text: string) {
+    const count = find('#count');
+    if (count.textContent === text) {
+      return;
+    }
+    count.textContent = text;
+    if (text) {
+      count.animate(
+        [
+          { transform: 'scale(1.35)', opacity: 0 },
+          { transform: 'none', opacity: 1 },
+        ],
+        { duration: 230, easing: 'cubic-bezier(.2,1.5,.4,1)' },
+      );
+    }
+  }
+
+  /** A short message in the middle: a trick, a gate, a fall. At most three at a time. */
+  pop(title: string, detail = '', style = '') {
+    const pops = find('#pops');
+    while (pops.children.length > 2) {
+      pops.firstChild!.remove();
+    }
+    const pop = document.createElement('div');
+    pop.className = `pop show ${style}`;
+    pop.innerHTML = escapeHtml(title) + (detail ? `<small>${escapeHtml(detail)}</small>` : '');
+    pops.append(pop);
+    setTimeout(() => pop.remove(), 1500);
+  }
+
+  hud(score: number, mult: number, flow: number, kmh: number, progress: number) {
+    this.write('score', '#score .show', number(Math.round(score)));
+    this.write('speed', '#speed span', String(Math.round(kmh)));
+    this.write('mult', '#flow b', `x${mult}`);
+    find('#flow').style.setProperty('--f', flow.toFixed(3));
+    const map = find('#route').getBoundingClientRect();
+    const [x, y] = this.route.at(Math.min(1, Math.max(0, progress)));
+    find('#dot').style.transform =
+      `translate(${map.left + (x / 70) * map.width}px,${map.top + (y / 300) * map.height}px)`;
+  }
+  private write(what: keyof typeof this.shown, selector: string, text: string) {
+    if (this.shown[what] !== text) {
+      this.shown[what] = text;
+      find(selector).textContent = text;
+    }
+  }
+
+  result(result: Result) {
+    find('#result').innerHTML = resultCard(result);
+    onClick('#r-re', () => this.on.restart());
+    onClick('#r-menu', () => this.on.screen('menu'));
+    if (!result.isLastTrack) {
+      onClick('#r-next', () => this.on.next());
+    }
+    find('#r-re').focus();
   }
 }

@@ -10,3 +10,4 @@ dist
 *.aac
 __pycache__
 *.pyc
+tests/.replay
