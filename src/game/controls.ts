@@ -128,6 +128,13 @@ export class Controls {
     return { x: x / length, ahead: ahead / length, run };
   }
 
+  /** W, A, S or D: enough to get up from a seat, where the arrow keys look around. */
+  wantsUp() {
+    const pad = this.pad();
+    const pushes = !!pad && Math.hypot(pad.axes[0] ?? 0, pad.axes[1] ?? 0) > 0.6;
+    return this.held('KeyW', 'KeyA', 'KeyS', 'KeyD') || pushes || !!this.stick;
+  }
+
   /** How far the player turned the view since the last call, in radians. */
   look(dt: number) {
     const { x, y } = this.dragged;

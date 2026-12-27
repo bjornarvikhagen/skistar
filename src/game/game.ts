@@ -25,6 +25,7 @@ import { STEP, StepClock } from './clock';
 import { collide } from './collisions';
 import { Controls } from './controls';
 import { Crowd } from './crowd';
+import { Errands } from './errands';
 import { Foley } from './foley';
 import { Friends } from './friends';
 import { Intro } from './intro';
@@ -97,6 +98,7 @@ export class Game {
   /** when a run starts for everyone at once, on the clock of `performance.now()` */
   private startAt?: number;
   private crowd!: Crowd;
+  private errands!: Errands;
   private locals!: Locals;
   private avalanche!: Avalanche;
   private party!: Party;
@@ -210,9 +212,27 @@ export class Game {
       this.multiplayer?.bodies(visit);
       this.locals.bodies(visit);
       this.party.bodies(x, z, visit);
+      this.crowd.bodies(x, z, visit);
     };
     this.crowd = new Crowd(world, this.models);
     this.locals = new Locals(world, this.models);
+    this.errands = new Errands(
+      {
+        ...{ world, crowd: this.crowd, foot: this.foot, model: hero.model },
+        gear: () => this.gear,
+        wear: (slot, option) => this.ui.change(slot, option),
+        says: (name, line, at) => this.ui.says(name, line, at),
+        wax: () => {
+          hero.waxed = true;
+          this.sound.skate();
+          this.ui.pop('Fresh wax', 'Faster until the next finish line', 's');
+        },
+        hasWax: () => hero.waxed,
+        nap: () => void this.nap(),
+        click: () => this.sound.grab(),
+      },
+      this.models.lodge,
+    );
     this.party = new Party(world.stage, this.models);
     this.avalanche = new Avalanche(world, {
       warn: () => this.ui.pop('Avalanche!', 'Straight down, don’t look back', 'bad'),
@@ -234,7 +254,7 @@ export class Game {
 
   private createHero(models: Models) {
     const { sound, chase, snow } = this;
-    const hero = new Skier(new SkierModel(models.skier), FLAT, {
+    const hero = new Skier(new SkierModel(models.skier, { mug: true, hungry: true }), FLAT, {
       takeoff: (power) => {
         if (power) {
           sound.jump(power);
@@ -408,6 +428,22 @@ export class Game {
     });
   }
 
+  /** Eyes shut, and it is the next time of day. */
+  private async nap() {
+    if (this.leaving || this.busy) {
+      return;
+    }
+    this.leaving = true;
+    await this.ui.wipe(true, 1);
+    const now = SKIES.findIndex(({ key }) => key === this.world.sky);
+    const { key, name } = SKIES[(now + 1) % SKIES.length];
+    this.changeSky(key);
+    await new Promise((done) => setTimeout(done, 700));
+    await this.ui.wipe(false);
+    this.leaving = false;
+    this.ui.pop('Good nap', name, 's');
+  }
+
   private beginRun() {
     this.finished = 0;
     this.run = new Run(this.world, this.hero, {
@@ -425,6 +461,7 @@ export class Game {
   /** Puts the skis on at a place. */
   private onSkis(s: number, x: number) {
     const { hero } = this;
+    this.emptyHands();
     this.isDancing = false;
     this.avalanche?.stop();
     this.foot.stop();
@@ -436,9 +473,20 @@ export class Game {
     hero.reset(s, x);
     this.chase.snap = true;
   }
+  /** Gets up from a seat and puts the cocoa away, at once. */
+  private emptyHands() {
+    this.foot.leaveSeat();
+    this.errands?.drop();
+    this.hero.model.pose.mug = 0;
+  }
+  private stepIn() {
+    this.errands.drop();
+    this.foot.stepIn();
+  }
   /** The skis that were put on by hand: right here, facing the same way, standing still. */
   private steppedIn() {
     const { hero, foot } = this;
+    this.emptyHands();
     this.mode = 'ski';
     hero.model.gear = 'on';
     hero.model.pose.walk = hero.model.pose.dance = 0;
@@ -495,6 +543,7 @@ export class Game {
   }
   private onLift() {
     const { hero, foot } = this;
+    this.emptyHands();
     const yaw = this.mode === 'walk' ? foot.walker.yaw : hero.yaw;
     this.wasWalking = this.mode === 'walk';
     this.lift.start(hero.pos, yaw);
@@ -647,6 +696,9 @@ export class Game {
           },
         });
       }
+      if (!actions.length) {
+        actions.push(...this.errands.actions(hero.pos));
+      }
       const someone = actions.length ? undefined : this.crowd.near(hero.pos);
       if (someone) {
         actions.push({
@@ -659,8 +711,8 @@ export class Game {
           },
         });
       }
-      if (world.boards(hero.pos.x, hero.pos.z) === null) {
-        actions.push({ key: 'F', label: 'Skis on', run: () => this.foot.stepIn() });
+      if (world.boards(hero.pos.x, hero.pos.z) === null && !this.foot.seat) {
+        actions.push({ key: 'F', label: 'Skis on', run: () => this.stepIn() });
       }
     } else if (hero.grounded && speed < 2.5) {
       actions.push(
@@ -933,6 +985,7 @@ export class Game {
         },
       );
       this.dance(dt);
+      this.errands.update(dt);
       hero.pos.copy(this.foot.walker.pos);
       if (isOnSkis) {
         this.steppedIn();
@@ -1050,6 +1103,7 @@ export class Game {
   }
 
   private celebrate() {
+    this.hero.waxed = false;
     const { pos, vel } = this.hero;
     for (const side of [-9, -4, 4, 9]) {
       const at = new THREE.Vector3(pos.x + side, pos.y + 5, pos.z - 6);

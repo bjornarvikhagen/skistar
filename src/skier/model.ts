@@ -59,6 +59,8 @@ export interface ModelOptions {
   head?: Head;
   /** has a mug in the right hand when `pose.mug` is up */
   mug?: boolean;
+  /** eats and drinks quickly */
+  hungry?: boolean;
 }
 
 /** About how many triangles each part gets for someone nearby who is not the rider. */
@@ -153,7 +155,11 @@ export class SkierModel {
     head: rotation(0, 0, 0),
   };
 
-  constructor(rider: GLTF, { shadows = true, crowd = false, head, mug = false }: ModelOptions = {}) {
+  constructor(
+    rider: GLTF,
+    { shadows = true, crowd = false, head, mug = false, hungry = false }: ModelOptions = {},
+  ) {
+    this.onFoot.hungry = hungry;
     this.shadows = shadows;
     this.crowd = crowd;
     this.head = head ?? null;
@@ -201,6 +207,36 @@ export class SkierModel {
     this.meshes[name] = mesh;
     parent.add(mesh);
     return mesh;
+  }
+
+  /** Something else to hold and to put to the mouth, instead of the mug. The fist closes around its origin; up is +y. */
+  addTreat(name: string, mesh: THREE.Mesh) {
+    this.rig.bone('handR').add(mesh);
+    // up out of the fist, like the mug
+    mesh.position.copy(GRIP.R.at);
+    mesh.quaternion.setFromUnitVectors(vec(0, -1, 0), GRIP.R.along);
+    mesh.castShadow = mesh.receiveShadow = true;
+    this.treats[name] = mesh;
+    this.showHeld();
+  }
+  private treats: Record<string, THREE.Mesh> = {};
+  /** what is in the right hand while `pose.mug` is up, and how much of it is left */
+  holds = 'mug';
+  left = 1;
+  /** what is held is at the mouth, 0 to 1 */
+  get sip() {
+    return this.onFoot.sip;
+  }
+
+  private showHeld() {
+    const isUp = this.shown === 'near' && this.pose.mug > 0.3;
+    if (this.mug) {
+      this.mug.visible = isUp && this.holds === 'mug';
+    }
+    for (const [name, treat] of Object.entries(this.treats)) {
+      treat.visible = isUp && this.holds === name;
+      treat.scale.setScalar(this.left);
+    }
   }
 
   /** Something else to wear on the head, made for this head. */
@@ -309,9 +345,7 @@ export class SkierModel {
     for (const [name, mesh] of Object.entries(meshes)) {
       mesh.visible = isNear && worn.has(name);
     }
-    if (this.mug) {
-      this.mug.visible = isNear && this.pose.mug > 0.3;
-    }
+    this.showHeld();
     const hasGear = this.gear !== 'off';
     for (const part of [...this.skis, this.poles.L, this.poles.R]) {
       part.visible = hasGear && isNear;
@@ -478,6 +512,7 @@ export class SkierModel {
     this.poseTorso(dt);
     this.poseLegs();
     this.poseArms();
+    this.showHeld();
     if (this.head) {
       this.moveFace();
     }
@@ -540,9 +575,6 @@ export class SkierModel {
     if (this.hands) {
       this.hands.uniforms.uMug.value = pose.mug;
       this.hands.uniforms.uOpen.value = Math.max(pose.warm, pose.wave);
-    }
-    if (this.mug) {
-      this.mug.visible = this.shown === 'near' && pose.mug > 0.3;
     }
   }
 

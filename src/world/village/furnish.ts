@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { Lamp } from '../lodge/light';
 import { GLOW } from '../lodge/light';
-import { about, type Parts, rod, timber, turned, wrap } from '../lodge/parts';
-import { pickFrom, skis, Things } from '../lodge/things';
+import { about, type Parts, pickFrom, rod, timber, turned, wrap } from '../lodge/parts';
+import { skis, Things } from '../lodge/things';
 import { BED, type CabinPlan, COUNTER, SEAT, TABLE } from './plan';
 
 const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);

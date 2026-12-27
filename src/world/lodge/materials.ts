@@ -180,6 +180,18 @@ export function lodgeMaterials(shared: SharedMaterials, ball: THREE.Vector3) {
       new THREE.MeshStandardMaterial({ roughness: 0.9, vertexColors: true, side: THREE.DoubleSide }),
     ),
     glass: glass(),
+    /** the paint of cars */
+    lacquer: patch(
+      new THREE.MeshPhysicalMaterial({
+        roughness: 0.38,
+        metalness: 0.25,
+        clearcoat: 1,
+        clearcoatRoughness: 0.06,
+        vertexColors: true,
+      }),
+    ),
+    /** windows that are too dark to look through */
+    pane: patch(new THREE.MeshStandardMaterial({ color: 0x0b0e11, roughness: 0.07 })),
     rooms: rooms(),
     glow: glow(),
     ice: ice(),

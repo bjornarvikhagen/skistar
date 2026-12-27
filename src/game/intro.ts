@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { lerp, smooth } from '../math';
 import type { Skier } from '../skier/skier';
 import { Day } from '../world/day';
-import { TREE } from '../world/village/village';
+import { TREE } from '../world/village/square';
 import type { Action, Friends } from './friends';
 import type { World } from './world';
 

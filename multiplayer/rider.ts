@@ -85,7 +85,7 @@ export class Rider {
     skier: GLTF,
     private map: PisteMap,
   ) {
-    this.model = new SkierModel(skier, { crowd: true });
+    this.model = new SkierModel(skier, { crowd: true, mug: true });
     this.model.seat = SEAT_TO_SKIS;
     this.model.ground = (x, z) => game.world.floor(x, z);
     this.tag.className = 'mp-tag';

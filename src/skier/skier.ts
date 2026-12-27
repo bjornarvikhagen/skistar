@@ -87,6 +87,8 @@ export class Skier {
   frozen = true;
   /** stepping up the hill */
   private climbs = false;
+  /** fresh wax: everything glides a little better */
+  waxed = false;
   /** glides to a stop on flat groomed snow instead of skating on; tuck to skate */
   coasting = false;
   /** 1 to 5, from the skis */
@@ -319,9 +321,10 @@ export class Skier {
       dt,
     );
 
-    const drag = (tuck ? 0.0029 : 0.0056) * (1.18 - stats.speed * 0.06) + deep * 0.006;
+    const wax = this.waxed ? 0.88 : 1;
+    const drag = wax * (tuck ? 0.0029 : 0.0056) * (1.18 - stats.speed * 0.06) + deep * 0.006;
     const stopping = this.coasting && !tuck && normal.y > 0.993;
-    const friction = 0.3 + deep * 1.5 + (brake ? 8.5 : 0) + (stopping ? 1 : 0);
+    const friction = 0.3 * wax + deep * 1.5 + (brake ? 8.5 : 0) + (stopping ? 1 : 0);
     ahead -= Math.sign(ahead) * Math.min(Math.abs(ahead), (friction + drag * ahead * ahead) * dt);
     const uphill = clamp(forward.y, 0, 0.7);
     this.climbs = uphill > 0.04 && speed < SLOW && tuck && !brake;

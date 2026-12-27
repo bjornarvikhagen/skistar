@@ -217,7 +217,12 @@ export interface AreaDef {
 }
 export const SUMMIT: AreaDef = { left: -46, right: 98, from: -46, to: 26 };
 export const VILLAGE: AreaDef = { left: -92, right: 118, from: LENGTH - 20, to: LENGTH + 150 };
-export const AREAS = [SUMMIT, VILLAGE];
+/** The road out of the village: past the parked cars to the right, then behind the hill. */
+export const ROAD: AreaDef[] = [
+  { left: 112, right: 206, from: LENGTH + 129, to: LENGTH + 136 },
+  { left: 199, right: 206, from: LENGTH + 44, to: LENGTH + 136 },
+];
+export const AREAS = [SUMMIT, VILLAGE, ...ROAD];
 
 /** Where the skier can go: past this, a gentle hand leads back. */
 export const LIMITS = { top: -58, bottom: LENGTH + 158, beside: 48 };

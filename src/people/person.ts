@@ -60,6 +60,8 @@ export class Person {
   waving = 0;
   /** has a mug even when `activity` is something else, such as sitting */
   hasMug = false;
+  /** for `model.lookAt`, so that nothing has to be made for it every frame */
+  readonly gaze = new THREE.Vector3();
   /** when it isn't the usual one for this look */
   readonly name?: string;
 

@@ -239,12 +239,16 @@ export class UI {
       button.onclick = () => this.wear(button.dataset.k as Slot, Number(button.dataset.i));
     }
   }
-  private wear(slot: Slot, option: number) {
+  /** Puts on something else, and remembers it. */
+  change(slot: Slot, option: number) {
     this.gear = { ...this.gear, [slot]: option };
     saveGear(this.gear);
     this.on.gear(this.gear);
     this.on.tick();
     this.showGear();
+  }
+  private wear(slot: Slot, option: number) {
+    this.change(slot, option);
     find(`#slots [data-k=${slot}][data-i="${option}"]`).focus({ preventScroll: true });
   }
 

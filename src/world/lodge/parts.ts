@@ -19,6 +19,7 @@ export interface Placing {
 
 /** The same every time the lodge is built. */
 export const random = rng(4711);
+export const pickFrom = <T>(list: T[]) => list[Math.floor(random() * list.length)];
 /** A number around `middle`, at most `spread` away. */
 export const about = (middle: number, spread: number) => middle + (random() * 2 - 1) * spread;
 

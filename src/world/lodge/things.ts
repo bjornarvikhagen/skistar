@@ -1,9 +1,7 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { TILE } from './materials';
-import { about, type Parts, type Placing, random, timber, turned } from './parts';
-
-export const pickFrom = <T>(list: T[]) => list[Math.floor(random() * list.length)];
+import { about, type Parts, type Placing, pickFrom, random, timber, turned } from './parts';
 
 type Model =
   | 'Rockingchair_01'

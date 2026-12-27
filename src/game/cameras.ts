@@ -13,7 +13,7 @@ function setFov(cam: Camera, fov: number) {
 }
 
 /** The shortest way round from one direction to another, in radians. */
-const turnTo = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+export const turnTo = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
 /** While riding: sits low behind, swings wide in turns, and looks where you're about to be. */
 export class ChaseCamera {
@@ -130,7 +130,7 @@ export interface Look {
   x: number;
   y: number;
 }
-interface Orbit {
+export interface Orbit {
   /** what is in the middle of the picture */
   at: THREE.Vector3;
   distance: number;

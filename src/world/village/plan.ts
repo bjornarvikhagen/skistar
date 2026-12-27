@@ -37,22 +37,22 @@ export const TO_THE_LEFT = Math.PI / 2;
 export const IN_VILLAGE: CabinDef[] = [
   {
     kind: 'home',
-    ...{ x: -52, s: LENGTH + 144, turn: UPHILL + 0.15, width: 7, depth: 7.6, walls: 2.7 },
+    ...{ x: -51, s: LENGTH + 128, turn: UPHILL + 0.1, width: 7, depth: 7.6, walls: 2.7 },
     ...{ paint: '#a5795a', shutters: '#c9573c' },
   },
   {
     kind: 'bakery',
-    ...{ x: -14, s: LENGTH + 145, turn: UPHILL, width: 7.4, depth: 7.8, walls: 2.8 },
+    ...{ x: -11, s: LENGTH + 120.5, turn: UPHILL, width: 7.4, depth: 7.8, walls: 2.8 },
     ...{ paint: '#b4584a', shutters: '#e8dcc6', awning: '#c8452f' },
   },
   {
     kind: 'workshop',
-    ...{ x: 24, s: LENGTH + 144, turn: UPHILL - 0.1, width: 7, depth: 7.6, walls: 2.7 },
+    ...{ x: 17, s: LENGTH + 116.5, turn: UPHILL - 0.2, width: 7, depth: 7.6, walls: 2.7 },
     ...{ paint: '#ffe0b0', shutters: '#7d9a86' },
   },
   {
     kind: 'bunks',
-    ...{ x: -90, s: LENGTH + 98, turn: TO_THE_RIGHT - 0.1, width: 6.8, depth: 7.4, walls: 2.7 },
+    ...{ x: -86.5, s: LENGTH + 102.5, turn: TO_THE_RIGHT - 0.2, width: 6.8, depth: 7.4, walls: 2.7 },
     ...{ paint: '#93a68c', shutters: '#e9dcc0' },
   },
 ];

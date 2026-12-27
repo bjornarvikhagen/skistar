@@ -100,6 +100,8 @@ export class OnFoot {
   carrying = 0;
   /** putting skis on or off: `step-in.ts` moves the arms */
   isChanging = false;
+  /** takes a bite or a sip twice as often as other people */
+  hungry = false;
   /** how much the mug is at the mouth right now, 0 to 1 */
   sip = 0;
   /** makes everyone look around and shift their weight differently */
@@ -827,7 +829,7 @@ export class OnFoot {
     if (this.pose.mug <= 0) {
       return 0;
     }
-    const period = 9 + chance(2, this.seed) * 2;
+    const period = this.hungry ? 4.6 : 9 + chance(2, this.seed) * 2;
     const t = (((this.time + chance(5, this.seed) * 9) % period) + period) % period;
     return smooth(0, 0.9, t) * (1 - smooth(2.1, 3.1, t));
   }

@@ -30,12 +30,12 @@ export function addVillage(site: Site) {
     put(makeRack(site, skis, random), x, s, LODGE.turn, 1.5);
   }
   const board = makeInstructions(site, false);
-  const [boardX, boardS] = near(4.4, 19);
+  const [boardX, boardS] = near(9.6, 18.5);
   board.position.copy(site.spot(boardX, boardS));
   board.rotation.y = LODGE.turn - 0.25;
   site.add(board);
   site.obstacles.push({ x: boardX, z: -boardS, r: 1.3, top: Infinity, hitBy: 'Read the sign up close' });
-  put(makeRack(site, skis, random), 9.5, LENGTH + 78, 0.2, 1.5);
+  put(makeRack(site, skis, random), -5.5, LENGTH + 77, 0.2, 1.5);
   put(makeBench(site), 22, LENGTH + 88, 0.1, 0.9);
   put(makeBench(site), 30, LENGTH + 90, -0.25, 0.9);
   put(makeBench(site), 30, -30, 0.1, 0.9);

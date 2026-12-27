@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { addStringLights, hanging, snowBank } from './building';
 import { TILE } from './materials';
-import { about, type Parts, random, rod, timber, turned, wrap } from './parts';
+import { about, type Parts, pickFrom, random, rod, timber, turned, wrap } from './parts';
 import {
   BAR,
   BARRELS,
@@ -26,7 +26,7 @@ import {
   TABLES,
   WOODPILE,
 } from './plan';
-import { pickFrom, skis, Things } from './things';
+import { skis, Things } from './things';
 
 const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 

@@ -5,7 +5,8 @@ import type { LodgeMaterials } from '../lodge/materials';
 import { Parts } from '../lodge/parts';
 import { Furnishing } from './furnish';
 import { makeDoor } from './houses';
-import { type CabinPlan, type CabinSpot, DOOR, PITCH, WALL } from './plan';
+import { BED, type CabinPlan, type CabinSpot, COUNTER, DOOR, PITCH, SEAT, WALL } from './plan';
+import type { Seat } from './seat';
 
 /** Metres from where the room behind the door is there, and from where the door is. */
 const SEEN = 42;
@@ -21,6 +22,10 @@ export class Cabin {
   readonly door: { at: THREE.Vector3; yaw: number };
   readonly fire: THREE.Vector3;
   readonly people: { activity: CabinSpot['activity']; at: THREE.Vector3; yaw: number; seat?: number }[];
+  /** where people buy something, get their skis waxed or lie down */
+  readonly offers: { kind: 'buns' | 'wax' | 'bed'; at: THREE.Vector3 }[] = [];
+  /** where nobody sits yet */
+  readonly seats: Seat[];
   /** opens the door; set it before `update` */
   someoneAtDoor = false;
   readonly leaf: THREE.Object3D;
@@ -46,6 +51,32 @@ export class Cabin {
       yaw: yaw - turn,
       seat,
     }));
+    const { counters, beds, stools, benches, tables } = layout;
+    if (plan.kind === 'bakery' || plan.kind === 'workshop') {
+      const [{ x, z }] = counters;
+      this.offers.push({ kind: plan.kind === 'bakery' ? 'buns' : 'wax', at: place(x, z, COUNTER + 0.4) });
+    }
+    for (const { x, z } of beds) {
+      this.offers.push({ kind: 'bed', at: place(x, z - BED.halfZ * 0.5, 1.05) });
+    }
+    const chairs = [
+      ...stools.map(({ x, z }) => {
+        const [table] = [...tables, ...counters].sort(
+          (a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z),
+        );
+        // turned to the table, or to the room where there is none
+        const near = table && Math.hypot(table.x - x, table.z - z) < 1.7;
+        return { x, z, yaw: near ? Math.atan2(table.x - x, z - table.z) : 0 };
+      }),
+      ...benches.map(({ x, z, length }) => ({
+        x,
+        z: z + length / 2 - 0.45,
+        yaw: x < 0 ? Math.PI / 2 : -Math.PI / 2,
+      })),
+    ];
+    this.seats = chairs
+      .filter(({ x, z }) => !layout.people.some((spot) => Math.hypot(spot.x - x, spot.z - z) < 0.4))
+      .map(({ x, z, yaw }) => ({ at: place(x, z), yaw: yaw - turn, height: SEAT }));
     const door = new Parts();
     makeDoor(door, plan.shutters);
     const [leaf] = door.build(materials).children;

@@ -39,6 +39,11 @@ export const LINES: Record<Where, string[]> = {
     'Forgot my goggles in the car, went back, then forgot my poles. Strong start.',
     'You look like someone who knows where the waffles are.',
     'Watch out behind me. Every time I turn around I nearly take somebody out with these skis.',
+    "We've been deciding where to eat for forty minutes. The bakery is winning.",
+    'We said one last run at two. Then again at three. You see where this is going.',
+    "The bus leaves in ten minutes. It's been leaving in ten minutes since noon.",
+    'Whoever put paving stones under ski boots has a dark sense of humour.',
+    'I parked next to a red one. Turns out so did everybody else.',
   ],
   summit: [
     'Every time I get up here I completely forget what I was stressed about.',
